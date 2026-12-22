@@ -56,6 +56,7 @@ export function App({ stage }: { stage: Stage }) {
   const runDemo = (): void => {
     demo.current?.close();
     stage.clear();
+    stage.plain = true;
     quiet(true);
     music('title');
     ambience('sea');
@@ -76,6 +77,7 @@ export function App({ stage }: { stage: Stage }) {
     demo.current = null;
     live.current?.close();
     stage.clear();
+    stage.plain = false;
     quiet(false);
     setDone(false);
     setSheet(null);

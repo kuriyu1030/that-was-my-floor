@@ -76,6 +76,8 @@ export class Stage {
   lip = { r: 0, b: 0 };
   /** 手元も帯もしまって、画面いっぱいを盤に使っている */
   bare = false;
+  /** 題字の裏の見本。番の印を出さない */
+  plain = false;
   /** 箱のほかに、必ず画面に入れる範囲（世界座標）。迎えの船の分 */
   berth: { x0: number; y0: number; x1: number; y1: number } | null = null;
   /** 番の人の頭の上に印を出す。いなければ -1 */
@@ -244,6 +246,7 @@ export class Stage {
   }
   /** 番の印を、だれの上に置くか */
   point(seat: number): void {
+    if (this.plain) seat = -1;
     if (this.now === seat) return;
     this.now = seat;
     this.nowAt = this.time;
