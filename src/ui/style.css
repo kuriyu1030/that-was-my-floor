@@ -12,7 +12,6 @@ body { font: 15px/1.55 Katsuji, 'Hiragino Kaku Gothic ProN', 'Yu Gothic', sans-s
 /* つまむ操作は盤だけに効かせる。画面ごと拡大されると、戻し方が分からなくなる */
 #app { position: fixed; inset: 0; pointer-events: none; touch-action: none; }
 img { -webkit-user-drag: none; }
-#app > * { pointer-events: none; }
 button, input { font: inherit; color: inherit; }
 button { appearance: none; background: none; border: 0; padding: 0; cursor: pointer; pointer-events: auto; touch-action: manipulation; }
 button:focus-visible, input:focus-visible, .sheet:focus-visible { outline: 3px solid var(--yama); outline-offset: 2px; }
