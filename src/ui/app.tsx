@@ -16,14 +16,14 @@ import { Place, place } from './install.tsx';
 import { About, Records, Settings } from './misc.tsx';
 import { Enter, Lobby, NextFoot } from './online.tsx';
 import { Btn, Paper } from './parts.tsx';
-import { Play } from './play.tsx';
+import { PastSheet, Play } from './play.tsx';
 import { addRecord, prefs, record } from './prefs.ts';
 import { ResultSheet } from './result.tsx';
 import { Setup } from './setup.tsx';
 import type { Plan } from './setup.tsx';
 import { Title } from './title.tsx';
 
-export type Sheet = null | 'first' | 'setup' | 'online' | 'howto' | 'records' | 'settings' | 'about' | 'place' | 'menu' | 'quit';
+export type Sheet = null | 'first' | 'setup' | 'online' | 'howto' | 'records' | 'settings' | 'about' | 'place' | 'menu' | 'quit' | 'log';
 
 const NAME = document.title;
 const shuffle = <T,>(a: T[]): T[] => {
@@ -108,7 +108,7 @@ export function App({ stage }: { stage: Stage }) {
   };
   const resume = (): void => {
     const x = saved();
-    if (x) alone(new Solo(x.s, x.players, x.me, true, x.tally), true);
+    if (x) alone(new Solo(x.s, x.players, x.me, true, x.tally, x.past), true);
   };
   const lesson = (): void => {
     const h = new Lesson(prefs.name || FOLK[prefs.who]!.name, prefs.who);
@@ -184,7 +184,7 @@ export function App({ stage }: { stage: Stage }) {
     const p = g.view.phase;
     const me = g.host.me;
     // 終わったあとに見に来ただけなら、数えない
-    if (p.t !== 'over' || me < 0 || !g.log.length) return;
+    if (p.t !== 'over' || me < 0 || !g.said) return;
     const mine = p.result.lines[me]!;
     const s = g.stats[me]!;
     addRecord((r) => {
@@ -215,6 +215,8 @@ export function App({ stage }: { stage: Stage }) {
     else if (live.current && !line.current) home();
   });
   const close = (): void => setSheet(null);
+  // ひとり用では、紙を開いている間、CPUに待ってもらう
+  useEffect(() => { game?.paper('menu', !!sheet); }, [game, sheet]);
   const far = !!net && game?.host === net;
   const drill = !!game?.host.lock;
 
@@ -246,6 +248,7 @@ export function App({ stage }: { stage: Stage }) {
       {sheet === 'menu' && (
         <Paper title="ひとやすみ" onClose={close} class="menu">
           <div class="acts col">
+            <Btn icon="past" onClick={() => setSheet('log')}>これまでの出来事</Btn>
             <Btn icon="book" onClick={() => setSheet('howto')}>遊び方を見る</Btn>
             <Btn icon="gear" onClick={() => setSheet('settings')}>設定</Btn>
             <Btn icon="back" onClick={home}>題字へ戻る</Btn>
@@ -254,6 +257,7 @@ export function App({ stage }: { stage: Stage }) {
           <Btn tone="bare" small class="give" onClick={() => setSheet('quit')}>{far ? '部屋を出る' : 'この対局をやめる'}</Btn>
         </Paper>
       )}
+      {sheet === 'log' && game && <PastSheet g={game} onClose={close} />}
       {sheet === 'quit' && (far ? (
         <Paper title="部屋を出ますか" onClose={close}>
           <p>あなたの続きは、CPUが引き受けます。</p>

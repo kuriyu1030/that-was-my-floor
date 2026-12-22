@@ -34,6 +34,8 @@ export const Die = ({ n }: { n: number }) => <span class="die" style={sheet('dic
 export const Head = ({ who, face = 0, size }: { who: number; face?: number; size?: number }) => (
   <span class="head" style={{ ...sheet('heads', face * 8 + who, 8, 4), ...(size ? { width: `${size}px`, height: `${size}px` } : {}) }} />
 );
+/** 2つ以上の文は、「。」の切れ目で折り返す */
+export const Lines = ({ text }: { text: string }) => <>{(text.match(/[^。]+。?/g) ?? []).map((s, i) => <span key={i} class="line">{s}</span>)}</>;
 /** 席の旗。色と柄で見分ける */
 export const Flag = ({ i }: { i: number }) => <span class={`flag s${i}`} aria-hidden="true" />;
 

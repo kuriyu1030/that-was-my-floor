@@ -8,6 +8,7 @@ import { look, lookEv } from '../rules/look.ts';
 import { create } from '../rules/state.ts';
 import type { Rule, State } from '../rules/state.ts';
 import type { Lock } from './lesson.ts';
+import { recall } from './past.ts';
 import { LATE, blank, count, turnKey } from './tally.ts';
 import type { Stat } from './tally.ts';
 
@@ -20,6 +21,8 @@ export interface Push {
   /** 途中から見直すための知らせ。それまでに数えた回数が分かれば、tally に入れる */
   whole?: true;
   tally?: Stat[];
+  /** 途中から見直すとき、それまでに起きたこと */
+  past?: Ev[];
 }
 export interface Host {
   readonly me: number;
@@ -35,6 +38,8 @@ export interface Host {
   say(line: number): void;
   /** 画面側の演出が終わって、手が空いた */
   idle(): void;
+  /** 相手はみんなCPU。紙を開いている間は、待ってもらえる */
+  readonly alone?: boolean;
   /** 話を組み立てている間、CPUに待ってもらう */
   hold?(on: boolean): void;
   /** CPUの考える間を飛ばす */
@@ -42,7 +47,7 @@ export interface Host {
   close(): void;
 }
 
-export interface Saved { s: State; players: Player[]; me: number; when: number; tally?: Stat[] }
+export interface Saved { s: State; players: Player[]; me: number; when: number; tally?: Stat[]; past?: Ev[] }
 const KEY = 'yuka.solo';
 export const saved = (): Saved | null => {
   try {
@@ -62,6 +67,7 @@ export const forget = (): void => keep(null);
 
 export class Solo implements Host {
   readonly me: number;
+  readonly alone = true;
   players: Player[];
   onPush: (p: Push) => void = () => {};
   onSay: (seat: number, line: number) => void = () => {};
@@ -74,6 +80,7 @@ export class Solo implements Host {
   private shut = false;
   private keepSave: boolean;
   private tally: Stat[] | undefined;
+  private past: Ev[];
   private wait = false;
   /** 画面側の手が空いている */
   private free = false;
@@ -82,12 +89,13 @@ export class Solo implements Host {
   private from = 0;
   private turn = '';
 
-  constructor(s: State, players: Player[], me: number, keepSave = true, tally?: Stat[]) {
+  constructor(s: State, players: Player[], me: number, keepSave = true, tally?: Stat[], past: Ev[] = []) {
     this.s = s;
     this.players = players;
     this.me = me;
     this.keepSave = keepSave;
     this.tally = tally;
+    this.past = past;
   }
   static fresh(rule: Rule, players: Player[], me: number, seed = `${Date.now()}-${Math.random()}`, keepSave = true): Solo {
     return new Solo(create({ n: players.length, rule, seed }), players, me, keepSave, players.map(blank));
@@ -102,10 +110,12 @@ export class Solo implements Host {
     this.n++;
     const k = turnKey(this.s);
     if (k !== this.turn) { this.turn = k; this.from = this.n; }
+    const mine = (list: Ev[]): Ev[] => list.map((e) => lookEv(e, this.me));
     if (this.keepSave) {
-      keep(this.s.phase.t === 'over' ? null : { s: this.s, players: this.players, me: this.me, when: Date.now(), ...(tally ? { tally } : {}) });
+      this.past = recall(this.past, evs);
+      keep(this.s.phase.t === 'over' ? null : { s: this.s, players: this.players, me: this.me, when: Date.now(), past: this.past, ...(tally ? { tally } : {}) });
     }
-    this.onPush({ evs: evs.map((e) => lookEv(e, this.me)), view: look(this.s, this.me), n: this.n, ...(whole ? { whole, ...(tally ? { tally: structuredClone(tally) } : {}) } : {}) });
+    this.onPush({ evs: mine(evs), view: look(this.s, this.me), n: this.n, ...(whole ? { whole, past: mine(this.past), ...(tally ? { tally: structuredClone(tally) } : {}) } : {}) });
   }
   /** 1手進める */
   private step(seat: number, cmd: Cmd): void {

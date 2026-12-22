@@ -3,12 +3,30 @@
 //   node e2e/scroll.ts [http://localhost:5173/] [webkit]
 import { chromium, webkit } from 'playwright';
 import type { Browser, Page } from 'playwright';
+import { decide } from '../src/cpu/brain.ts';
+import { recall } from '../src/play/past.ts';
+import { waiting } from '../src/rules/can.ts';
+import { apply, start } from '../src/rules/flow.ts';
+import { SIX } from '../src/rules/house.ts';
+import { look } from '../src/rules/look.ts';
+import { create } from '../src/rules/state.ts';
 
 const url = process.argv[2] ?? 'http://localhost:5173/';
 const safari = process.argv[3] === 'webkit';
 const bad: string[] = [];
 let moved = 0;
 let seen = 0;
+
+/** 3日目の、自分の番まで進んだ対局。端末に残っている物と同じ形 */
+const half = ((): string => {
+  const s = create({ n: 4, rule: SIX, seed: 'scroll' });
+  let past = recall([], start(s));
+  while (s.day < 3 || s.phase.t !== 'turn' || s.phase.seat !== 0 || s.phase.sub) {
+    const seat = waiting(s)[0]!;
+    past = recall(past, apply(s, seat, decide(look(s, seat), seat, Math.random)));
+  }
+  return JSON.stringify({ s, players: [0, 1, 2, 3].map((who) => ({ name: `人${who}`, who, cpu: who > 0, on: true })), me: 0, when: Date.now(), past });
+})();
 
 /** いま開いている紙が、はみ出しているなら動かせるか。外を押すと閉じる物は、それも見る */
 async function check(p: Page, what: string): Promise<void> {
@@ -77,6 +95,16 @@ async function tour(b: Browser, name: string, w: number, h: number, touch: boole
     await press(p, '遊び方を見る');
     await book('対局中');
   }
+  // 読み返す紙は、開いたときに、いちばん新しい所が見えている
+  await p.evaluate((x) => localStorage.setItem('yuka.solo', x), half);
+  await p.goto(url);
+  await p.getByRole('button', { name: /続きから/ }).click({ timeout: 25_000 });
+  await p.getByRole('button', { name: /これまでの出来事を見る/ }).click({ timeout: 25_000 });
+  await p.waitForTimeout(400);
+  const left = await p.locator('.sheet.log .in').evaluate((e) => [e.scrollHeight - e.clientHeight, e.scrollHeight - e.clientHeight - e.scrollTop]);
+  if (left[0]! < 100 || left[1]! > 3) bad.push(`${name} これまで: 開いたときに、最新の所が見えていない ${left.join(' / ')}`);
+  await check(p, `${name} これまで`);
+  await shut(p);
   await c.close();
 }
 

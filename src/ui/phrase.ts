@@ -4,6 +4,7 @@ import { h, options } from 'preact';
 import type { ComponentChild } from 'preact';
 
 const TAGS = new Set(['p', 'dd', 'li', 'small', 'em']);
+const MARKS = new Set(['toast', 'line']);
 /** 折ってよい所。かなや句読点から、漢字・カタカナ・数字・かぎかっこへ移る境目 */
 const EDGE = /(?<=[ぁ-ん。、」）！？…])(?=[一-龠々ァ-ヴ0-9A-Z「（])/u;
 /** 「引き揚げ」「頼まれ物」のように、ひとつながりの言葉 */
@@ -27,7 +28,7 @@ export function phrase(): void {
   const old = options.vnode;
   options.vnode = (v) => {
     const p = v.props as { children?: unknown; class?: unknown };
-    if (typeof v.type === 'string' && (TAGS.has(v.type) || p.class === 'toast')) p.children = walk(p.children);
+    if (typeof v.type === 'string' && (TAGS.has(v.type) || MARKS.has(p.class as string))) p.children = walk(p.children);
     old?.(v);
   };
 }
