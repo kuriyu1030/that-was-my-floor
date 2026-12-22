@@ -78,7 +78,7 @@ async function toss(g: Game, name: string, from: [number, number, number], to: [
 }
 const cardProp = (k: Kind | null): [string, Partial<Prop>] => (k ? ['card', { kind: k, k: 0.42 }] : ['shut3', { k: 0.34 }]);
 
-async function gone(g: Game, c: number, how: 'smash' | 'wash'): Promise<void> {
+async function gone(g: Game, c: number, how: 'smash' | 'wash', kind: Kind | null = null): Promise<void> {
   const { stage: s } = g;
   const b = s.crates.get(c);
   if (!b) return;
@@ -96,8 +96,11 @@ async function gone(g: Game, c: number, how: 'smash' | 'wash'): Promise<void> {
   s.spray(b.x, b.y + 20, 14, 1.15);
   s.shake(7);
   await s.tw.go(300, (t) => { b.rot = Math.sin(t * 13) * 0.12; b.z = 3 + Math.sin(t * Math.PI) * 14; b.p = 1 - t; }, lin);
+  // 伏せた箱は、流されながらふたが開いて、中身が知れる
+  const shut = !!kind && !b.kind;
+  if (shut) { b.kind = kind; b.peeked = null; snd('reveal'); }
   const [x, y] = [b.x, b.y];
-  await s.tw.go(620, (t) => { b.x = x + dir * 210 * t; b.y = y + 46 * t; b.rot = dir * 0.95 * t; b.z = 3 - 3 * t; b.sink = 34 * t * t; b.a = 1 - t ** 3; }, lin);
+  await s.tw.go(shut ? 1150 : 620, (t) => { b.x = x + dir * 210 * t; b.y = y + 46 * t; b.rot = dir * 0.95 * t; b.z = 3 - 3 * t; b.sink = 34 * t * t; b.a = 1 - t ** 3; }, lin);
   s.crates.delete(c);
 }
 
@@ -184,7 +187,9 @@ export async function show(g: Game, ev: Ev): Promise<void> {
       s.frame();
       return;
     }
-    case 'nodrift': return;
+    case 'nodrift':
+      if (ev.why !== 'fog' && ev.seats.includes(g.host.me)) g.note(ev.why === 'port' ? '港がないので、箱は流れ着かない' : 'もう、箱の流れ着く場所がない', 'float');
+      return;
     case 'turn': {
       disp.phase = { t: 'turn', half: ev.half, i: 0, seat: ev.seat, step: 0, from: p!.at, net: ev.net, dealt: [], sub: null, pitches: [], refused: [] };
       void s.mist(false);
@@ -512,7 +517,7 @@ export async function show(g: Game, ev: Ev): Promise<void> {
       snd('wash');
       if (Math.random() < 0.5) void s.lightning();
       g.disp.seats.forEach((q, i) => { if (around(ev.at).includes(q.at)) s.mood(s.dolls[i], 2, 1200); });
-      await gone(g, ev.at, 'wash');
+      await gone(g, ev.at, 'wash', ev.kind);
       s.frame();
       return;
     }

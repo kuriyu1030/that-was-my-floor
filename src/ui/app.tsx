@@ -231,7 +231,7 @@ export function App({ stage }: { stage: Stage }) {
           <div class="acts"><Btn tone="shu" onClick={lesson}>練習する</Btn><Btn onClick={() => setSheet('setup')}>すぐに遊ぶ</Btn></div>
         </Paper>
       )}
-      {sheet === 'howto' && <Howto rule={game && !drill ? game.view.rule : RULES[net?.room?.rule ?? 'six']!} onClose={close} onLesson={game ? undefined : lesson} />}
+      {sheet === 'howto' && <Howto rule={game && !drill ? game.view.rule : RULES[net?.room?.rule ?? 'six']!} now={game && !drill ? game.view : undefined} onClose={close} onLesson={game ? undefined : lesson} />}
       {sheet === 'online' && <Enter code={code} onClose={() => { setCode(''); close(); }} onJoin={join} />}
       {sheet === 'setup' && <Setup onClose={close} onStart={solo} warn={!!saved()} />}
       {sheet === 'settings' && <Settings onClose={close} onChange={() => { if (game) game.opts = options(); document.documentElement.classList.toggle('calm', prefs.calm); stage.calm = prefs.calm; }} onAbout={() => setSheet('about')} onPlace={() => void place(() => setSheet('place'))} />}

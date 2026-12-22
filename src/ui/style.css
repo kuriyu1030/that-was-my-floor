@@ -143,6 +143,8 @@ p, dd, li, .toast { word-break: auto-phrase; text-wrap: pretty; }
 .mate.now { transform: translateY(4px); }
 .mate.now::before { content: ''; position: absolute; inset: -3px; border: 3px solid var(--shu); border-radius: 9px; pointer-events: none; }
 .mate.away { filter: grayscale(.8) opacity(.75); }
+.first { display: inline-grid; place-items: center; flex: none; width: 17px; height: 17px; font: 400 12px/1 Kanban; font-style: normal; color: var(--paper); background: var(--sumi); border-radius: 3px; } .self .first { width: 21px; height: 21px; font-size: 15px; margin-left: -4px; }
+.late { color: #9c2b17; font-size: 13px; margin-top: 8px !important; }
 .badges { position: absolute; right: 5px; top: 4px; display: flex; gap: 2px; color: #6b665a; }
 
 .tray { --side: bottom; position: absolute; z-index: 12; left: 0; right: 0; bottom: 0; margin: auto; width: 100%; max-width: 640px; padding: 8px calc(10px + var(--sr)) calc(8px + var(--sb)) calc(10px + var(--sl)); border: 0 solid transparent; border-image: url(/art/f-paper.webp) 72 / 22px / 4px 6px 12px; background: var(--paper) url(/art/grain.webp) 0 0 / 192px; pointer-events: auto; }
