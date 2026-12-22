@@ -33,6 +33,13 @@ export function noise(x: number, y: number, s: number): number {
   return lerp(lerp(hash(xi, yi, s), hash(xi + 1, yi, s), a), lerp(hash(xi, yi + 1, s), hash(xi + 1, yi + 1, s), a), b);
 }
 
+/** 向きの違う乱れを重ねて、格子の癖を消したもの */
+export function rag(x: number, y: number, s: number): number {
+  const a = noise(x * 0.86 + y * 0.5, y * 0.86 - x * 0.5, s);
+  const b = noise(x * 1.21 - y * 1.63 + 9.7, y * 1.21 + x * 1.63 + 3.1, s + 1);
+  return a * 0.64 + b * 0.36;
+}
+
 export interface Plate {
   /** 版ずれ（論理座標） */
   off?: [number, number];
@@ -103,15 +110,15 @@ export class Sheet {
     const rough = (o.rough ?? 0.22) * px;
     const wear = o.wear ?? 0.3;
     const tone = o.tone ?? 1;
-    const f = 1 / (1.7 * px);
+    const f = 1 / (4.6 * px);
     const cell = o.dots ? o.dots.cell * px : 0;
     const ang = ((o.dots?.angle ?? 0) * Math.PI) / 180;
     const ca = Math.cos(ang);
     const sa = Math.sin(ang);
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
-        const nx = noise(x * f, y * f, s * 7) - 0.5;
-        const ny = noise(x * f, y * f, s * 7 + 3) - 0.5;
+        const nx = rag(x * f, y * f, s * 7) - 0.5;
+        const ny = rag(x * f, y * f, s * 7 + 3) - 0.5;
         const sx = x - ox + nx * rough * 2;
         const sy = y - oy + ny * rough * 2;
         const ix = Math.floor(sx);
@@ -130,10 +137,10 @@ export class Sheet {
           a = Math.min(1, Math.max(0, (a - (1 - scr)) / e + 0.5));
         }
         if (wear) {
-          const big = noise(x / (px * 9), y / (px * 9), s * 11);
-          const mid = noise(x / (px * 1.1), y / (px * 1.1), s * 13);
-          const fine = hash(x, y, s * 17);
-          a *= 1 - wear * 0.16 * big - wear * (mid * 0.62 + big * 0.5 > 0.87 ? 0.75 : 0) * (0.5 + fine * 0.5);
+          const big = rag(x / (px * 10), y / (px * 10), s * 11);
+          const mid = rag(x / (px * 0.95), y / (px * 0.95), s * 13);
+          const hole = Math.min(1, Math.max(0, (mid * 0.62 + big * 0.55 - 0.785) * 20));
+          a *= 1 - wear * 0.2 * big - wear * hole * 0.95;
         }
         a *= tone;
         const i = y * W + x;

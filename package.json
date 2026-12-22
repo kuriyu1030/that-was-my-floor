@@ -19,6 +19,7 @@
     "@cloudflare/workers-types": "^5.20261217.1",
     "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
+    "subset-font": "^2.10.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.5",
     "vitest": "^5.1.2",
