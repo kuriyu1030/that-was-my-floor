@@ -319,7 +319,10 @@ p, dd, li, .toast { word-break: auto-phrase; text-wrap: pretty; }
   .self { grid-area: self; margin: 0; gap: 16px; } .hand { grid-area: hand; } .tray .acts { grid-area: acts; flex-wrap: wrap; align-content: end; margin-top: 8px; } .hint.gone ~ .acts { grid-row: 1 / 4; align-content: center; }
   .tray .acts, .tray .acts:has(.big) { gap: 7px; } .tray .acts > .btn { min-height: 72px; } .tray .acts > .big { min-height: 80px; font-size: 18px; gap: 4px; border-image-width: 16px; } .ask { font-size: 25px; }
   .cue { left: max(24px, 264px - (100vw - min(100vw, 1040px)) / 2); font-size: 21px; padding: 5px 20px 6px; } .yuka.side { right: 24px; font-size: 21px; }
-  .ban { zoom: 1.4; left: calc(50% + 89px); }
+  /* まん中の札は大きめに。zoom で広げると、Safari では、出入りの動きの間だけ場所がずれる */
+  .ban { left: calc(50% + 125px); max-width: 616px; padding: 22px 34px 25px; border-image-width: 34px; border-image-outset: 6px; } .ban b { font-size: 48px; } .ban p { font-size: 21px; }
+  .ban.day b { font-size: 115px; } .ban.day span { font-size: 42px; } .ban.day p { font-size: 21px; } .ban.sky { gap: 20px; padding: 17px 25px 17px 17px; } .ban.sky .skypic { width: 266px; } .ban.sky b { font-size: 35px; } .ban.sky p { font-size: 20px; }
+  .ban.storm { gap: 25px; } .ban .die { width: 118px; } .ban .who { gap: 3px; } .ban .who .head { width: 42px !important; height: 42px !important; } .ban.storm .who .head { width: 50px !important; height: 50px !important; }
   .cast.wide { min-width: 420px; max-width: 760px; top: 22px; } .cast.wide p { font-size: 24px; } .finale .mates { transform: translateX(-290px); }
   .cast:not(.wide) { left: 0; right: 0; margin: auto; width: fit-content; min-width: 480px; max-width: min(780px, 100vw - 528px); bottom: calc(100% - 20px); min-height: 66px; } .cast p { font-size: 20px; } .cast .pic { width: 54px; height: 54px; } .cast .in { padding-left: 17px; }
   .fan { --most: 78px; } .card b { font-size: 16px; } .hand { min-height: 0; margin-top: 8px; }
