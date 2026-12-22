@@ -82,6 +82,14 @@ export class Room extends DurableObject<Env> {
     const d = row ? (JSON.parse(row.v) as Data) : null;
     // 前の版で保存した部屋は、読めないので無かったことにする
     this.d = d?.v === SAVE ? d : null;
+    // 切れた知らせが来ないまま線がなくなっていたら（機械の入れ替えなど）、いま切れたことにする
+    let lost = false;
+    this.d?.seats.forEach((s, i) => {
+      if (s.cpu || this.d!.off[i] || this.online(i)) return;
+      this.d!.off[i] = Date.now();
+      lost = true;
+    });
+    if (lost) this.save();
     return this.d;
   }
   private save(): void {
@@ -203,6 +211,7 @@ export class Room extends DurableObject<Env> {
       if (!(e instanceof Refusal)) throw e;
       this.tell(ws, { t: 'no', id: u.t === 'do' && Number.isInteger(u.id) ? u.id : 0, why: e.message });
     }
+    this.drive();
     await this.plan();
   }
 
@@ -356,7 +365,7 @@ export class Room extends DurableObject<Env> {
     if (this.seatOf(m.key) >= 0 || d.seats.length >= SEATS) return;
     const who = this.free(m.who);
     this.add({ key: m.key, name: m.name || FOLK[who]!.name, who, cpu: false });
-    if (!d.host) d.host = m.key;
+    if (this.seatOf(d.host) < 0) d.host = m.key;
   }
   /** 対局の合間の入れ替え。いなくなった人の席を空け、見ていた人が座る */
   private turnover(): void {
@@ -386,22 +395,20 @@ export class Room extends DurableObject<Env> {
     d.sub.splice(seat, 1);
     this.passHost();
   }
-  /** 主を替えてよい時刻。いま進めなければいけない対局の間は替えない */
+  /** 主を替えてよい時刻。対局の間は替えない。渡す相手がいなければ、いつまでも来ない */
   private bossDue(): number {
     const d = this.d!;
     if (d.game && d.game.phase.t !== 'over') return Infinity;
+    if (!d.seats.some((s, i) => !s.cpu && this.online(i))) return Infinity;
     const j = this.seatOf(d.host);
-    if (j >= 0 && (this.online(j) || !d.seats.some((s, i) => !s.cpu && this.online(i)))) return Infinity;
+    if (j >= 0 && this.online(j)) return Infinity;
     return j < 0 ? 0 : (d.off[j] || 0) + BOSS;
   }
   /** 部屋の主がいなくなったら、次の人に渡す */
   private passHost(): void {
     const d = this.d!;
     if (Date.now() < this.bossDue()) return;
-    const j = this.seatOf(d.host);
-    const next = d.seats.findIndex((s, i) => !s.cpu && this.online(i));
-    if (next >= 0) d.host = d.seats[next]!.key;
-    else if (j < 0) d.host = d.seats.find((s) => !s.cpu)?.key ?? '';
+    d.host = d.seats.find((s, i) => !s.cpu && this.online(i))!.key;
   }
   private ended(): void {
     if (this.d!.game?.phase.t !== 'over') return;
@@ -434,8 +441,8 @@ export class Room extends DurableObject<Env> {
 
   // ---------------------------------------------------------------- 進行
 
-  /** いま、CPUが動かしてよい席。なければ、次に確かめる時刻を返す */
-  private next(): { seat: number } | { at: number } | null {
+  /** いま、CPUが動かしてよい席。なければ、次に確かめる時刻を返す。away は、いなくなった人の代わりに入るとき */
+  private next(): { seat: number; away?: true } | { at: number } | null {
     const d = this.d!;
     const g = d.game;
     if (!g || g.phase.t === 'over') return null;
@@ -456,11 +463,7 @@ export class Room extends DurableObject<Env> {
       }
       if (!lines.some((l) => l.seat === i)) {
         const t = (d.off[i] || now) + (this.env.TRIAL ? AWAY / 4 : AWAY);
-        if (now >= t && !slow) {
-          d.sub[i] = true;
-          this.roomToAll();
-          return { seat: i };
-        }
+        if (now >= t && !slow) return { seat: i, away: true };
         at = Math.min(at, Math.max(t, slow ? d.since + SLOW : 0));
       } else if (d.limit) {
         // 演出の分だけ、おまけする
@@ -476,6 +479,10 @@ export class Room extends DurableObject<Env> {
     for (let k = 0; k < 6; k++) {
       const x = this.next();
       if (!x || !('seat' in x)) return;
+      if (x.away) {
+        this.d!.sub[x.seat] = true;
+        this.roomToAll();
+      }
       const evs = this.cpu(x.seat);
       this.push(evs);
       this.ended();
@@ -519,7 +526,8 @@ export class Room extends DurableObject<Env> {
     const keep = (d.used || Date.now()) + (d.game ? KEEP_GAME : KEEP_LOBBY);
     const x = this.next();
     const now = Date.now();
-    const at = Math.min(keep, this.bossDue() || now, x && 'at' in x ? x.at : Infinity);
+    // 動かしてよい席が残っていれば、演出を待つ上限のところで必ず起きる
+    const at = Math.min(keep, this.bossDue(), !x ? Infinity : 'at' in x ? x.at : d.since + SLOW);
     if (!this.alarmAt) this.alarmAt = (await this.ctx.storage.getAlarm()) ?? 0;
     // もっと早く起きる予定があれば、そのときに決め直せばよい（書き込みの節約）
     if (this.alarmAt > now && this.alarmAt <= at + 400) return;

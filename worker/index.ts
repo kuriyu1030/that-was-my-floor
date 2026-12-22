@@ -23,7 +23,13 @@ function busy(ip: string, max: number): boolean {
 export default {
   async fetch(req, env): Promise<Response> {
     const url = new URL(req.url);
-    if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
+    if (!url.pathname.startsWith('/api/')) {
+      // ここへ来るのは、置いてあるファイルにない道だけ。部屋へのリンクなら、画面の入口を返す
+      if (/^\/r\/\d{0,6}\/?$/.test(url.pathname)) return env.ASSETS.fetch(new URL('/', url));
+      if (req.headers.get('sec-fetch-mode') === 'navigate') return Response.redirect(new URL('/', url).href, 302);
+      // 入口で代えてはいけない。公開の切り替わりの間に、絵や書体のつもりで端末に控えられてしまう
+      return new Response('見つかりません', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
+    }
     // よそのページからは使わせない
     const from = req.headers.get('origin');
     if (from) {
