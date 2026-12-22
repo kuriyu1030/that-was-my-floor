@@ -1,6 +1,7 @@
 // 通信の試験。サーバーに本物の線をつなぎ、部屋を作って遊び切る。
 //   npx wrangler dev --port 8787 --var TRIAL:1   を動かしてから
 //   node e2e/net.ts [http://127.0.0.1:8787]
+// 公開先のURLを渡すと、送りすぎで止められないように、本物の端末と同じくらいの間合いで送る。
 import { decide } from '../src/cpu/brain.ts';
 import { waiting } from '../src/rules/can.ts';
 import type { Cmd } from '../src/rules/flow.ts';
@@ -8,7 +9,8 @@ import type { State } from '../src/rules/state.ts';
 import { WIRE } from '../src/net/wire.ts';
 import type { Down, RoomInfo, Up } from '../src/net/wire.ts';
 
-const BASE = process.argv[2] ?? 'http://127.0.0.1:8787';
+const BASE = (process.argv[2] ?? 'http://127.0.0.1:8787').replace(/\/$/, '');
+const LIVE = BASE.startsWith('https:');
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const bad: string[] = [];
 const must = (ok: unknown, what: string): void => { if (!ok) bad.push(what); };
@@ -42,12 +44,14 @@ class Bot {
   private code: string;
   private id = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private nod: ReturnType<typeof setTimeout> | undefined;
   constructor(code: string, name: string) {
     this.code = code;
     this.name = name;
     this.key = `${name}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
   }
   async open(who = 0, v = WIRE): Promise<this> {
+    this.asked = 0;
     this.ws = new WebSocket(`${BASE.replace('http', 'ws')}/api/room/${this.code}`);
     this.ws.onmessage = (e) => {
       const raw = String(e.data);
@@ -66,22 +70,27 @@ class Bot {
   do(cmd: Cmd): void {
     this.up({ t: 'do', id: ++this.id, cmd });
   }
+  /** 返事を待っている操作。画面と同じく、返るまで次は送らない */
+  private asked = 0;
   private got(m: Down): void {
     if (m.t === 'room') this.room = m.room;
     else if (m.t === 'gone') { this.gone = m.why; this.old = !!m.old; }
-    else if (m.t === 'no') this.no.push(m.why);
+    else if (m.t === 'no') { this.no.push(m.why); if (m.id === this.asked) this.asked = 0; }
     else if (m.t === 'say') this.said.push(m.i);
     else if (m.t === 'poke') this.poked++;
     else {
       must(m.n > this.n || m.evs.length === 0, `${this.name}: 知らせの順番が前後した`);
       this.n = m.n;
+      if (m.id === this.asked) this.asked = 0;
       this.view = m.view;
       this.evs += m.evs.length;
       this.spy(m);
-      this.up({ t: 'ok', n: m.n });
+      clearTimeout(this.nod);
+      if (LIVE) this.nod = setTimeout(() => this.up({ t: 'ok', n: this.n }), 150);
+      else this.up({ t: 'ok', n: m.n });
     }
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.move(), 4);
+    this.timer = setTimeout(() => this.move(), LIVE ? 230 : 4);
   }
   /** 見えてはいけない物が届いていないか */
   private spy(m: Extract<Down, { t: 'push' }>): void {
@@ -102,11 +111,13 @@ class Bot {
   }
   move(): void {
     const me = this.room?.me ?? -1;
-    if (!this.auto || !this.view || me < 0 || this.view.phase.t === 'over' || !waiting(this.view).includes(me)) return;
+    if (!this.auto || this.asked || !this.view || me < 0 || this.view.phase.t === 'over' || !waiting(this.view).includes(me)) return;
     this.do(decide(this.view, me, Math.random));
+    this.asked = this.id;
   }
   close(): void {
     clearTimeout(this.timer);
+    clearTimeout(this.nod);
     this.ws.close();
   }
 }
@@ -150,7 +161,7 @@ async function full(people: number, cpus: number, rule: string): Promise<string>
   must(bots.every((x) => x.no.length < 3), `断られすぎ: ${bots.flatMap((x) => x.no).slice(0, 3).join(' / ')}`);
   const s = `${people}人+CPU${cpus} ${rule}: ${((Date.now() - t) / 1000).toFixed(1)}秒 知らせ${a.n}回 1人${(a.bytes / 1024).toFixed(0)}KB 勝ち=${a.view?.phase.t === 'over' ? a.view.phase.result.winners.join(',') : '?'}`;
   // もう一局と、部屋へ戻る
-  if (people === 2) {
+  if (people === 2 && !LIVE) {
     const n = a.n;
     a.up({ t: 'go' });
     await until(() => a.view!.phase.t !== 'over' && a.n > n && a.room!.games === 2, '再戦');
@@ -197,12 +208,16 @@ async function rough(): Promise<string> {
   await until(() => late.view, '見物できる');
   must(late.room!.me === -1, '始まってから席に着けた');
   must(late.view!.seats.every((p) => p.wish === null), '見物の人に秘密が見えている');
-  // 主が抜けても、CPUが続ける
+  // 主が抜けても、CPUが続ける。ここまでに送りすぎて切られていないことも確かめる
   b.auto = true;
   b.move();
+  if (LIVE) await sleep(2500);
+  must(a.closed === 0, `主の線が切られた ${a.closed}`);
   a.up({ t: 'bye' });
-  await until(() => b.room!.seats[0]!.sub && b.room!.host === 1, '抜けた人の代打と、主の引き継ぎ');
+  await until(() => b.room!.seats[0]!.sub, '抜けた人の代打', 4000);
   await until(() => over(b), '抜けたあとも最後まで', 45000);
+  // 主の役は、対局が終わったときに渡る
+  await until(() => b.room!.host === 1, '主の引き継ぎ', 4000);
   // 送りすぎの人は切る
   for (let i = 0; i < 1500; i++) late.up({ t: 'say', i: 1 });
   await until(() => late.closed === 4008, '送りすぎは切る');
@@ -222,9 +237,9 @@ async function away(): Promise<string> {
   await sleep(300);
   b.close();
   const t = Date.now();
-  await until(() => a.room!.seats[1]!.sub, '代打が入る', 14000);
+  await until(() => a.room!.seats[1]!.sub, '代打が入る', LIVE ? 34000 : 14000);
   const s = (Date.now() - t) / 1000;
-  must(s > 5 && s < 12, `代打までの時間 ${s.toFixed(0)}秒`);
+  must(LIVE ? s > 22 && s < 32 : s > 5 && s < 12, `代打までの時間 ${s.toFixed(0)}秒`);
   const n = a.n;
   await until(() => a.n > n + 6, '代打で進む', 9000);
   b.auto = true;
@@ -253,7 +268,9 @@ const jobs: [string, () => Promise<string>][] = [
   ['2人', () => full(2, 0, 'six')], ['4人', () => full(4, 0, 'six')], ['3人とCPU', () => full(3, 1, 'six')], ['1人とCPU', () => full(1, 3, 'six')], ['4人10日', () => full(4, 0, 'ten')],
   ['乱暴', rough], ['席を外す', away], ['古い端末', past],
 ];
-const out = await Promise.all(jobs.map(([n, f]) => f().catch((e: unknown) => { bad.push(`${n}: ${(e as Error).message}`); return `${n}: 失敗`; })));
+// 公開先では、混まないように場面をしぼる
+const pick = LIVE ? jobs.filter(([n]) => ['2人', '1人とCPU', '乱暴', '席を外す', '古い端末'].includes(n)) : jobs;
+const out = await Promise.all(pick.map(([n, f]) => f().catch((e: unknown) => { bad.push(`${n}: ${(e as Error).message}`); return `${n}: 失敗`; })));
 console.log(out.join('\n'));
 console.log(bad.length ? `\n問題 ${bad.length}件\n${[...new Set(bad)].slice(0, 20).join('\n')}` : '\n問題なし', `(${((Date.now() - t0) / 1000).toFixed(0)}秒)`);
 process.exit(bad.length ? 1 : 0);

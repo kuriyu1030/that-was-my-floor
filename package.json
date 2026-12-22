@@ -2,7 +2,7 @@
   "name": "that-was-my-floor",
   "private": true,
   "version": "0.1.0",
-  "description": "それ、床なんだけど。 木箱の島で救助船を待つ、2〜4人のオンラインボードゲーム",
+  "description": "海に浮かぶ箱を足場にして、迎えの船を待つ、2〜4人のボードゲーム",
   "license": "UNLICENSED",
   "type": "module",
   "engines": {
