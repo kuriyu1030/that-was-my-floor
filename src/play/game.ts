@@ -246,7 +246,7 @@ export class Game {
       for (const c of ev.at) this.disp.floors[c] = { t: 'C', n: -1, up: false, seen: 0 };
     } else if (ev.e === 'lay') this.disp.floors[ev.at] = { t: 'C', n: KIND_OF.indexOf(ev.kind), up: true, seen: 0 };
     else if (ev.e === 'drift') this.disp.floors[ev.at] = { t: 'C', n: -1, up: false, seen: 0 };
-    const text = tell(ev, (i) => this.name(i), this.host.me);
+    const text = tell(ev, (i) => this.name(i), this.disp.n);
     if (text) {
       this.log.push({ day: this.disp.day, text, ev: ev.e });
       if (this.log.length > 300) this.log.shift();

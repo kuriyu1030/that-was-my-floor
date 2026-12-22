@@ -1,17 +1,17 @@
 // 対局の画面
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
-import { KIND_OF, isPlant } from '../rules/cards.ts';
+import { KIND_OF } from '../rules/cards.ts';
 import type { Kind, Tool } from '../rules/cards.ts';
-import { HAND_MAX, craneSeats, dealSeats, hasPort, radioSeats, toolAlive, turnOf } from '../rules/can.ts';
-import { weary } from '../rules/flow.ts';
+import { HAND_MAX, craneSeats, dealSeats, hasPort, radioSeats, supply, toolAlive, turnOf } from '../rules/can.ts';
+import { weary, worth } from '../rules/flow.ts';
 import type { Game, Mark, Pop } from '../play/game.ts';
 import { KIND, SAY, SKY_NAME, TOOL } from '../play/words.ts';
 import { GY, wx, wy } from '../scene/stage.ts';
 import type { Stage } from '../scene/stage.ts';
 import { Net } from '../net/net.ts';
 import { DealMaker, DealReply } from './deal.tsx';
-import { Left, Nudge } from './online.tsx';
+import { Left, Nudge, lagging, useClock } from './online.tsx';
 import { usePads } from './pads.ts';
 import { Btn, Card, Die, Flag, Head, Icon, Paper, Pic, Pips, SkyPic, ToolPic } from './parts.tsx';
 
@@ -26,7 +26,7 @@ export const useBump = (listen: (f: () => void) => () => void): void => {
 };
 
 /** 盤の場所に貼りつく物。毎フレーム、位置を合わせる */
-type Pin = { el: HTMLElement; x: number; y: number; seat?: number | undefined; scale?: boolean | undefined; half: number };
+type Pin = { el: HTMLElement; x: number; y: number; seat?: number | undefined; scale?: boolean | undefined; /** 札の幅の半分と高さ */ half: number; tall: number; /** マスの高さ。札を上にも下にも出せるとき */ gap: number };
 const pins = new Set<Pin>();
 let stage: Stage | null = null;
 function place(p: Pin): void {
@@ -39,16 +39,32 @@ function place(p: Pin): void {
     x += d.x;
     y += d.y - d.z;
   } else y += s.bob(x, y);
-  const [a, b] = s.screen(x, y);
+  const [a, up] = s.screen(x, y - p.gap * 0.5);
+  let b = up;
+  if (p.tall) {
+    // 上に入らなければ、空いているほうへ。どちらも足りなければ、帯や手元に隠れない所までずらす
+    const top = s.pad.t + 6;
+    const end = s.h - s.pad.b - 6;
+    const low = s.screen(x, y + p.gap * 0.62)[1];
+    const lift = p.gap ? 10 : 0;
+    const under = p.gap > 0 && up - lift - p.tall < top && end - low > up - top;
+    if (under) b = low;
+    const at = under ? low + 12 : up - lift - p.tall;
+    const dy = Math.max(top, Math.min(end - p.tall, at)) - at;
+    p.el.classList.toggle('under', under);
+    p.el.classList.toggle('slid', Math.abs(dy) > 4);
+    p.el.style.setProperty('--dy', `${dy.toFixed(1)}px`);
+  }
   p.el.style.transform = `translate3d(${a.toFixed(1)}px,${b.toFixed(1)}px,0)${p.scale ? ` scale(${s.cam.z.toFixed(3)})` : ''}`;
   // 画面の端では、内側へずらす
   if (p.half) p.el.style.setProperty('--dx', `${(Math.max(s.pad.l + p.half + 8, Math.min(s.w - s.pad.r - p.half - 8, a)) - a).toFixed(1)}px`);
 }
-function Pinned({ x, y, seat, scale, class: c, children }: { x: number; y: number; seat?: number; scale?: boolean; class: string; children: ComponentChildren }) {
+function Pinned({ x, y, seat, scale, gap = 0, class: c, children }: { x: number; y: number; seat?: number; scale?: boolean; gap?: number; class: string; children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current!;
-    const p: Pin = { el, x, y, seat, scale, half: scale ? 0 : ((el.firstElementChild as HTMLElement | null)?.offsetWidth ?? 0) / 2 };
+    const box = scale ? null : (el.firstElementChild as HTMLElement | null);
+    const p: Pin = { el, x, y, seat, scale, gap, half: (box?.offsetWidth ?? 0) / 2, tall: box?.offsetHeight ?? 0 };
     pins.add(p);
     place(p);
     return () => void pins.delete(p);
@@ -64,14 +80,13 @@ function Marks({ g }: { g: Game }) {
   return (
     <>
       {list.map((m) => {
-        // 中身の知れている床は、表面に描かないかわりに、ここで見せる。施設は床に絵がある
-        const f = g.view.floors[m.cell];
-        const inside = m.kind === 'go' || m.kind === 'sea' || m.who !== undefined ? null : g.inside(m.cell);
-        const k = inside && !(f?.up && isPlant(inside)) ? inside : null;
+        // 床の表面には何も描かない。3点の物が乗っていると知っているときだけ、目印に数を添える
+        const k = m.kind === 'go' || m.kind === 'sea' || m.who !== undefined ? null : g.inside(m.cell);
+        const prize = k === 'G' || (k && k === g.self.wish) ? <em class={`pt ${k === 'G' ? '' : 'wish'}`}>3</em> : null;
         return (
         <Pinned key={`${m.cell}${m.kind}`} x={wx(m.cell)} y={wy(m.cell)} scale class="markpin">
           <button type="button" class={`mark ${m.kind} ${m.on ? 'on' : ''} ${heads.has(m.cell) ? 'high' : ''}`} data-cell={m.cell} aria-label={`${g.what(m.cell)}、${m.name}`} aria-pressed={m.on} onClick={() => g.tap(m.cell)}>
-            {k ? <span class="has"><Pic k={k} />{(k === 'G' || k === g.self.wish) && <em class={`pt ${k === 'G' ? '' : 'wish'}`}>3</em>}</span> : m.kind !== 'aim' && <span><Icon n={m.on ? 'check' : MARK_ICON[m.kind]} size={26} /></span>}
+            {m.kind === 'aim' ? prize : <span><Icon n={m.on ? 'check' : MARK_ICON[m.kind]} size={26} />{prize}</span>}
           </button>
         </Pinned>
         );
@@ -81,11 +96,9 @@ function Marks({ g }: { g: Game }) {
 }
 
 function PopUp({ g, pop }: { g: Game; pop: Pop }) {
-  const [, sy] = g.stage.screen(wx(pop.cell), wy(pop.cell));
-  const under = sy < g.stage.pad.t + (pop.choices.length ? 205 : 130);
   const k = pop.title === g.what(pop.cell) ? g.inside(pop.cell) : null;
   return (
-    <Pinned x={wx(pop.cell)} y={wy(pop.cell) + (under ? GY * 0.62 : -GY * 0.5)} class={`poppin ${under ? 'under' : ''}`}>
+    <Pinned x={wx(pop.cell)} y={wy(pop.cell)} gap={GY} class="poppin">
       <div class="pop" role="dialog" aria-label={pop.title}>
         {k ? <div class="topic"><Pic k={k} /><div><b>{pop.title}</b>{pop.lines.map((l) => <p key={l}>{l}</p>)}</div></div> : <><b>{pop.title}</b>{pop.lines.map((l) => <p key={l}>{l}</p>)}</>}
         {pop.warn && <p class="warn"><Icon n="split" size={16} />{pop.warn}</p>}
@@ -133,7 +146,7 @@ function Mate({ g, i, onClick }: { g: Game; i: number; onClick: () => void }) {
   return (
     <button type="button" class={`mate s${i} ${now ? 'now' : ''} ${who.on ? '' : 'away'}`} onClick={onClick}
       aria-label={`${g.name(i)}。水${p.water}、食料${p.food}、手札${p.hand.length}枚${p.tired ? `、疲れ${p.tired}` : ''}${g.disp.first === i ? '、今日の先手' : ''}${now ? '。いまの番' : ''}${who.on ? '' : '。席を外しています'}`}>
-      <span class="face"><Head who={who.who} face={face} /><Flag i={i} /></span>
+      <span class="face"><Head who={who.who} face={face} /><Flag i={i} />{g.disp.first === i && <First />}</span>
       <span class="info">
         <b>{who.name}</b>
         <span class="nums">
@@ -144,7 +157,6 @@ function Mate({ g, i, onClick }: { g: Game; i: number; onClick: () => void }) {
         </span>
       </span>
       <span class="badges">
-        {g.disp.first === i && <First />}
         {p.snare >= 0 && <Icon n="net" size={15} />}
         {p.mail >= 0 && <Icon n="mail" size={15} />}
         {p.booked === 'yes' && <Icon n="check" size={15} />}
@@ -168,41 +180,44 @@ function hint(g: Game): string {
     const o = list.filter((i) => i !== me).map((i) => g.name(i));
     return o.length ? `${o.join('、')}を待っています。` : '';
   };
-  if (p.t === 'tools') return p.need.includes(me) ? '道具を1つ選びます。ほかの人には見えません。' : wait(p.need);
+  if (p.t === 'tools') return p.need.includes(me) ? '持ち出す道具を1つ。ほかの人には見えません。' : wait(p.need);
   if (p.t === 'dawn') {
     if (!p.need.includes(me)) return wait(p.need);
-    return p.ask === 'trader' ? '商人に渡す札を選びます。断ってもかまいません。' : p.ask === 'peek' ? 'のぞく箱を1つ選びます。' : `流れ着く場所を選びます。${p.left > 1 ? `あと${p.left}つ。` : ''}`;
+    return p.ask === 'trader' ? '漂流商人が来ました。渡す札を1枚選んでください。' : p.ask === 'peek' ? '海が透き通っています。のぞく箱を1つ押してください。' : `箱が流れ着きます。${p.left > 1 ? `あと${p.left}つ。` : ''}`;
   }
-  if (p.t === 'trim') return p.need.includes(me) ? `手札は${HAND_MAX}枚まで。${v.seats[me]!.hand.length - HAND_MAX}枚捨てます。` : wait(p.need);
+  if (p.t === 'trim') return p.need.includes(me) ? `手札は${HAND_MAX}枚まで。${v.seats[me]!.hand.length - HAND_MAX}枚捨ててください。` : wait(p.need);
   if (p.t === 'dusk') {
     if (!p.need.includes(me)) return wait(p.need);
-    return p.step === 'work' ? '使う施設を1つ選びます。' : '水と食料を1つずつ使って、疲れを1つとりますか。';
+    return p.step === 'work' ? '使う施設を1つ押してください。' : '水と食料を1つずつ使えば、疲れが1つとれます。';
   }
-  if (p.t === 'night') return p.need[0] === me ? '流される床を1つ選びます。' : wait(p.need.slice(0, 1));
+  if (p.t === 'night') return p.need[0] === me ? 'あなたの島が、嵐にのまれます。' : wait(p.need.slice(0, 1));
   if (g.disp.phase.t !== 'turn') return '';
   const t = p;
   if (t.sub) {
     const u = t.sub;
-    if (u.t === 'deal') return u.by === (t.seat === me ? 0 : 1) && (t.seat === me || u.who === me) ? `${g.name(t.seat === me ? u.who : t.seat)}の返事を待っています。` : `${g.name(t.seat)}と${g.name(u.who)}が話しています。`;
-    if (u.t === 'craneAsk') return u.who === me ? '' : `${g.name(u.who)}の返事を待っています。`;
-    if (u.t === 'mail') return t.seat === me ? '船に預ける札を選びます。点が倍になります。' : `${g.name(t.seat)}が荷を預けています。`;
-    return t.seat === me ? '' : `${g.name(t.seat)}が選んでいます。`;
+    if (g.asked() && (u.t === 'deal' || u.t === 'craneAsk')) return '返事をどうぞ。';
+    if (u.t === 'deal') return t.seat === me || u.who === me ? `${g.name(t.seat === me ? u.who : t.seat)}の返事を待っています。` : `${g.name(t.seat)}と${g.name(u.who)}が話しています。`;
+    if (u.t === 'craneAsk') return `${g.name(u.who)}の返事を待っています。`;
+    if (u.t === 'mail') return t.seat === me ? '迎えの前に、船へ札を1枚預けられます。点は倍です。' : `${g.name(t.seat)}が荷を預けています。`;
+    const who = u.t === 'crane' && !u.mine ? u.who : t.seat;
+    return who === me ? '荷を1つ選んでください。' : `${g.name(who)}が荷を選んでいます。`;
   }
   if (t.seat !== me) return `${g.name(t.seat)}の番。${g.host.players[t.seat]?.on ? '' : '席を外しています。'}`;
-  if (m.m === 'take') return '取る箱を選びます。';
-  if (m.m === 'float') return m.cells.length ? 'よければ下のボタンで決めます。' : '浮かべる場所を1つか2つ選びます。';
-  if (m.m === 'harpoon') return '銛で取る床を選びます。';
-  if (m.m === 'aim') return m.how === 'use' ? AIM[KIND_OF[m.id]!] ?? '使う先を盤で選びます。' : '置く場所を選びます。';
+  const max = Math.min(2, supply(v));
+  if (m.m === 'take') return '取る箱を押してください。';
+  if (m.m === 'float' || (m.m === 'aim' && m.how === 'scrap')) return m.cells.length ? 'よければ、下の赤いボタンを。' : `浮かべる場所を${max > 1 ? `、${max}つまで` : '1つ'}押してください。`;
+  if (m.m === 'harpoon') return '銛を撃つ床を押してください。';
+  if (m.m === 'aim') return m.how === 'use' ? AIM[KIND_OF[m.id]!] ?? '使う先を押してください。' : '置く場所を押してください。';
   if (t.net && t.step < 2) return '網がからまって、この番は歩けません。';
-  if (v.day === v.rule.days && t.half === 1) return !g.home() ? 'SOSとつながっていません。このままでは帰れません。' : g.worn() ? 'つながっていますが、このままだと夕食のあと疲れが2つになり、船に乗れません。' : 'SOSとつながっています。このまま終えれば帰れます。';
-  if (v.day === v.rule.mail && t.half === 1 && t.step >= 2) return g.home() ? 'つながっているので、番の終わりに札を1枚預けられます。' : 'SOSとつながれば、札を1枚預けられます。';
-  if (t.step === 0) return '床を押して歩くか、行動を1つ選びます。';
-  if (t.step === 1) return t.dealt.length || t.net ? '行動を1つ選びます。' : '行動を1つ選びます。歩き直してもかまいません。';
-  if (t.step === 2) return '手札を1枚使えます。使わずに終えてもかまいません。';
-  return g.why('deal') ? 'この番は、ここまでです。' : 'あとは、取引だけできます。';
+  if (v.day === v.rule.days && t.half === 1) return !g.home() ? 'SOSとつながっていません。このままでは帰れません。' : g.worn() ? 'つながっていますが、夕食のあと疲れが2つになり、船に乗れません。' : 'SOSとつながっています。このまま終えれば帰れます。';
+  if (v.day === v.rule.mail && t.half === 1 && t.step >= 2) return g.home() ? '番の終わりに、船へ札を1枚預けられます。' : 'SOSとつなげば、船へ札を1枚預けられます。';
+  if (t.step === 0) return '床を押すと歩けます。行動は、下から1つ。';
+  if (t.step === 1) return t.dealt.length || t.net ? '行動を、下から1つ。' : '行動を、下から1つ。歩き直しもできます。';
+  if (t.step === 2) return '手札を1枚使えます。使わないなら「終える」。';
+  return g.why('deal') ? 'この番は、ここまで。' : 'あとは、取引だけできます。';
 }
 /** 札を使う先を選ぶときの案内 */
-const AIM: Partial<Record<Kind, string>> = { X: '小型砲で壊す床を選びます。', A: '網を投げる相手を選びます。', B: '渡し舟で渡る先を選びます。', H: '引き寄せる箱を選びます。' };
+const AIM: Partial<Record<Kind, string>> = { X: '小型砲で壊す床を押してください。', A: '網を投げる相手を押してください。', B: '渡し舟で渡る先を押してください。', H: '引き寄せる箱を押してください。' };
 
 function Steps({ step, net }: { step: number; net: boolean }) {
   return (
@@ -215,6 +230,7 @@ function Steps({ step, net }: { step: number; net: boolean }) {
 }
 
 function Tray({ g, ask }: { g: Game; ask: (what: 'deal' | 'say' | 'tool' | 'wish') => void }) {
+  useClock(g.host instanceof Net ? 1000 : 0);
   const me = g.host.me;
   const v = g.view;
   const d = g.disp.seats[me];
@@ -272,37 +288,41 @@ function Tray({ g, ask }: { g: Game; ask: (what: 'deal' | 'say' | 'tool' | 'wish
         <Btn tone="yama" icon="float" class="big" off={w.float} onClick={say(w.float, () => g.set({ m: 'float', cells: [] }))}>浮かべる</Btn>
         <Btn tone="yama" icon="water" class="big" off={w.gather ?? (mine.water >= 3 ? 'full' : null)} onClick={say(w.gather ?? (mine.water >= 3 ? '水はもういっぱいです' : null), () => void g.act({ c: 'gather', what: 'water' }))}>水をくむ</Btn>
         <Btn tone="yama" icon="food" class="big" off={w.gather ?? (mine.food >= 3 ? 'full' : null)} onClick={say(w.gather ?? (mine.food >= 3 ? '食料はもういっぱいです' : null), () => void g.act({ c: 'gather', what: 'food' }))}>魚をとる</Btn>
-        <span class="duo">
-          <Btn small icon="deal" off={w.deal} onClick={say(w.deal, () => ask('deal'))}>取引</Btn>
-          <Btn small icon="tool" off={w.tool} onClick={() => ask('tool')}>道具</Btn>
-        </span>
-        <Btn tone="ai" icon="end" class="fin" onClick={() => void g.act({ c: 'end' })}>終える</Btn>
+        <Btn icon="deal" class="big sub" off={w.deal} onClick={say(w.deal, () => ask('deal'))}>取引</Btn>
+        <Btn icon="tool" class="big sub" off={w.tool} onClick={() => ask('tool')}>道具</Btn>
+        <Btn tone="ai" icon="end" class="big sub" onClick={() => void g.act({ c: 'end' })}>終える</Btn>
       </>
     );
-  } else if (p.t !== 'over' && !L) {
+  } else if (g.asked() && p.t === 'dawn' && p.ask === 'drift') acts = <p class="ask">白い枠を1つ、押してください</p>;
+  else if (g.asked() && p.t === 'night') acts = <p class="ask">流す床を1枚、押してください</p>;
+  else if (p.t !== 'over' && !L && !g.asked()) {
     const to = g.pitchTo();
+    const late = net ? lagging(g, net) : null;
     acts = (
       <>
         {to !== null && <Btn icon="deal" label={`${g.name(to)}に話を持ちかける`} onClick={() => g.set({ m: 'deal', who: to, radio: -1, how: 'pitch' })}>話を持ちかける</Btn>}
-        {net && <Nudge g={g} net={net} />}
-        <Btn icon="bubble" class="mid" onClick={() => ask('say')}>ひとこと</Btn>
+        {late && <Nudge net={net!} late={late} />}
+        {late?.how !== 'cover' && <Btn icon="bubble" class="mid" onClick={() => ask('say')}>ひとこと</Btn>}
       </>
     );
   }
   const stuck = p.t === 'turn' && p.seat === me && p.net;
   // 動いている間は、何が起きたかを文でも伝える
-  const line = net?.link === 'lost' ? '通信が切れました。つなぎ直しています。' : covered ? 'CPUが代わりに進めています。' : (g.busy && g.log.at(-1)?.text) || hint(g);
+  const line = net?.link === 'lost' ? '通信が切れました。つなぎ直しています。' : covered ? 'CPUが代わりに進めています。' : (g.busy && g.log.at(-1)?.text) || (mailing && drop.length && !worth(v.rule, KIND_OF[drop[0]!]!, mine.wish) ? `${KIND[KIND_OF[drop[0]!]!].name}は0点。倍にしても0点です。` : hint(g));
+  const now = g.disp.phase;
+  const cue = L || covered ? '' : now.t === 'turn' && now.seat === me ? 'あなたの番' : g.asked() && p.t !== 'turn' ? 'あなたが選ぶ' : '';
   return (
-    <section class={`tray ${t ? 'mine' : ''}`} data-pad>
+    <section class={`tray ${t || g.asked() ? 'mine' : ''}`} data-pad>
+      {cue && <p class={`cue ${g.pop ? 'back' : ''}`} key={cue}>{cue}{net && net.until > 0 && <Left net={net} mine />}</p>}
       {hot && <button type="button" class={`yuka ${g.targets().length ? 'side' : ''}`} onClick={() => g.sayYuka()}>それ、床なんだけど。</button>}
       {!L && <p class="hint" aria-live="polite">{line}</p>}
       <div class="self">
-        <button type="button" class="meface" aria-label="ひとこと言う" disabled={!!L} onClick={() => ask('say')}><Head who={g.host.players[me]!.who} face={d.tired >= 2 ? 3 : 0} size={40} /><Flag i={me} />{!L && <Icon n="bubble" size={15} class="tip" />}</button>
+        <button type="button" class="meface" aria-label="ひとこと言う" disabled={!!L} onClick={() => ask('say')}><Head who={g.host.players[me]!.who} face={d.tired >= 2 ? 3 : 0} size={40} /><Flag i={me} />{!L && g.disp.first === me && <First />}{!L && <Icon n="bubble" size={15} class="tip" />}</button>
         <Pips n={d.water} icon="water" name="水" />
         <Pips n={d.food} icon="food" name="食料" />
-        {!L && g.disp.first === me && <><First /><span class="sr">今日の先手</span></>}
+        {!L && g.disp.first === me && <span class="sr">今日の先手</span>}
         {d.tired > 0 && <span class="tired" aria-label={`疲れ${d.tired}`}><Icon n="tired" size={18} />{d.tired}</span>}
-        {net && net.until > 0 && <Left net={net} mine={g.asked()} />}
+        {net && net.until > 0 && !cue && <Left net={net} mine={false} />}
         {t ? <Steps step={t.step} net={stuck} /> : <span class="gap" />}
       </div>
       <div class="acts">{acts}</div>
@@ -312,7 +332,7 @@ function Tray({ g, ask }: { g: Game; ask: (what: 'deal' | 'say' | 'tool' | 'wish
           {mine.hand.map((id) => {
             const k = KIND_OF[id]!;
             const on = (m.m === 'card' || m.m === 'aim') && m.id === id;
-            return <Card key={id} k={k} wish={k === mine.wish} open={mine.shown.includes(id)} on={on || drop.includes(id)} onClick={() => onCard(id)} />;
+            return <span key={id} class="slot"><Card k={k} wish={k === mine.wish} open={mine.shown.includes(id)} on={on || drop.includes(id)} onClick={() => onCard(id)} /></span>;
           })}
           {!mine.hand.length && <p class="dim">手札なし</p>}
         </div>
@@ -485,13 +505,15 @@ function Person({ g, i, close }: { g: Game; i: number; close: () => void }) {
 function Banner({ g }: { g: Game }) {
   const b = g.ban;
   const [face, setFace] = useState(1);
-  useEffect(() => {
+  const [still, setStill] = useState(false);
+  useLayoutEffect(() => {
+    setStill(b?.t === 'die' && !b.n);
     if (b?.t !== 'die' || !b.n) return;
     let n = 0;
     const id = setInterval(() => {
       n++;
       setFace(n > 9 ? b.n : 1 + Math.floor(Math.random() * 6));
-      if (n > 9) clearInterval(id);
+      if (n > 9) { clearInterval(id); setStill(true); }
     }, 85);
     return () => clearInterval(id);
   }, [b]);
@@ -503,7 +525,7 @@ function Banner({ g }: { g: Game }) {
   }
   if (b.t === 'sky') return <div class="ban sky" role="status"><SkyPic w={b.sky} /><div><span class="who">{b.seats.map((i) => <Head key={i} who={g.host.players[i]!.who} size={30} />)}</span><b>{SKY_NAME[b.sky].name}</b><p>{b.sky === 'wreck' && !hasPort(g.disp, g.disp.seats[b.seats[0]!]!.at) ? 'この島には港がないので、何も流れ着きません。' : SKY_NAME[b.sky].use}</p></div></div>;
   if (b.t === 'dusk') return <div class="ban plain" role="status"><b>夕方</b><p>水と食料を1つずつ使う。</p></div>;
-  if (b.t === 'die') return <div class="ban storm" role="status">{b.n > 0 && <Die n={face} />}<div><b>{b.n ? '嵐' : '大嵐'}</b><p class="who">{b.seats.map((i) => <Head key={i} who={g.host.players[i]!.who} face={2} size={36} />)}</p><p>{!b.n ? '全員の島から、床が1つずつ流される。' : b.seats.length > 1 ? `この${b.seats.length}人の島から、床が1つずつ流される。` : 'この人の島から、床が1つ流される。'}</p></div></div>;
+  if (b.t === 'die') return <div class="ban storm" role="status">{b.n > 0 && <Die n={face} />}<div class={still ? '' : 'roll'}><b>{b.n ? '嵐' : '大嵐'}</b><p class="who">{b.seats.map((i) => <Head key={i} who={g.host.players[i]!.who} face={2} size={36} />)}</p><p>{!b.n ? '全員の島から、床が1枚ずつ流される。' : b.seats.length > 1 ? `この${b.seats.length}人の島から、床が1枚ずつ流される。` : 'この人の島から、床が1枚流される。'}</p></div></div>;
   return <div class="ban plain" role="status"><b>迎えの船</b></div>;
 }
 
@@ -557,7 +579,7 @@ export function Play({ g, onMenu, onOver }: { g: Game; onMenu: () => void; onOve
       <div class="pins">
         {!g.pop && <Marks g={g} />}
         {g.disp.seats.map((_, i) => (g.bubbles.has(i) ? <Pinned key={`b${i}${g.bubbles.get(i)!.key}`} x={0} y={-106} seat={i} class="bubblepin"><div class={`bubble ${g.bubbles.get(i)!.loud ? 'loud' : ''}`}>{g.bubbles.get(i)!.text}</div></Pinned> : null))}
-        {g.pop && <PopUp g={g} pop={g.pop} />}
+        {g.pop && <PopUp key={`${g.pop.cell}${g.pop.title}${g.pop.choices.length}`} g={g} pop={g.pop} />}
       </div>
       {g.host.lock ? <Teach g={g} onQuit={onMenu} /> : (
         <>

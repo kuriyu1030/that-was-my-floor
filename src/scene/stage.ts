@@ -68,6 +68,8 @@ export class Stage {
   private aim = { x: 0, y: 0, z: 0.8 };
   /** 画面のうち、盤に使える余白（CSS画素） */
   pad = { t: 0, r: 0, b: 0, l: 0 };
+  /** 手元のふちから盤へ張り出す札の厚み。押してもらうマスは、ここにも入れない */
+  lip = { r: 0, b: 0 };
   free = false;
   /** 箱のほかに、画面に入れておきたいマス */
   extra: number[] = [];
@@ -276,14 +278,20 @@ export class Stage {
     if (!list.length) return { x: 0, y: 0, z: 0.8 };
     const xs = list.map(wx);
     const ys = list.map(wy);
-    const x0 = Math.min(Math.min(...xs) - GX * 1.12, ...more.map((c) => wx(c) - GX * 0.62));
-    const x1 = Math.max(Math.max(...xs) + GX * 1.12, ...more.map((c) => wx(c) + GX * 0.62));
-    const y0 = Math.min(Math.min(...ys) - GY * 1.5, ...more.map((c) => wy(c) - GY * 0.75));
-    const y1 = Math.max(Math.max(...ys) + GY * 1.35, ...more.map((c) => wy(c) + GY * 0.7));
     const w = Math.max(80, this.w - this.pad.l - this.pad.r);
     const h = Math.max(80, this.h - this.pad.t - this.pad.b);
-    const z = Math.min(1.28, Math.max(0.3, Math.min(w / (x1 - x0), h / (y1 - y0))));
-    return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z };
+    // 島の端と、押してもらうマスの端。右と下は、張り出した札の分だけ、押してもらうマスを内側に置く
+    const far = (v: number[], n: number, m: number): [number, number] => [Math.min(...v) - n, Math.max(...v) + m];
+    const X = [far(xs, GX * 1.12, GX * 1.12), far(more.map(wx), GX * 0.62, GX * 0.58), w, this.lip.r] as const;
+    const Y = [far(ys, GY * 1.5, GY * 1.35), far(more.map(wy), GY * 0.75, GY * 0.58), h, this.lip.b] as const;
+    const most = ([a, e, size, lip]: typeof X): number => { const from = Math.min(a[0], e[0]); return Math.min(size / (a[1] - from), more.length ? (size - lip) / (e[1] - from) : 9); };
+    const z = Math.min(1.28, Math.max(0.3, Math.min(most(X), most(Y))));
+    const mid = ([a, e, size, lip]: typeof X): number => {
+      const c = (Math.min(a[0], e[0]) + Math.max(a[1], e[1] + lip / z)) / 2;
+      // 小さい画面に収まりきらない島では、押してもらうマスのほうを見せる
+      return more.length ? Math.min(e[0] + size / 2 / z, Math.max(e[1] + (lip - size / 2) / z, c)) : c;
+    };
+    return { x: mid(X), y: mid(Y), z };
   }
   frame(now = false): void {
     if (this.free) return;

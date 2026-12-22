@@ -3,9 +3,12 @@ import './ui/style.css';
 import { Stage } from './scene/stage.ts';
 import { App } from './ui/app.tsx';
 import { enroll } from './ui/install.tsx';
+import { phrase } from './ui/phrase.ts';
 
 // LINEの中の画面では置き場所も記録も別になるので、いつものブラウザで開き直す
 if (/ Line\//.test(navigator.userAgent) && !location.search.includes('openExternalBrowser')) location.replace(`${location.pathname}?openExternalBrowser=1`);
+
+phrase();
 
 // iPhone では、文字を打ち終えたあとに画面がずれたまま残ることがある
 addEventListener('focusout', () => setTimeout(() => scrollTo(0, 0), 60));
@@ -29,6 +32,8 @@ try {
   });
   document.getElementById('wait')?.remove();
   render(<App stage={stage} />, root);
+  // 描き直した字は別の書体に分けてある。紙を開いたときに遅れて出ないよう、先に取っておく
+  void document.fonts.load('20px Kanban', '入');
   if (import.meta.env.PROD) setTimeout(() => void enroll(), 2500);
 } catch (e) {
   document.getElementById('wait')?.remove();

@@ -52,6 +52,16 @@ export function ResultSheet({ g, foot }: { g: Game; foot: ComponentChildren }) {
     <Paper title={head} wide class="result" foot={foot}>
       {drill && <p class="after">これで、だいたい全部です。あとは、道具と取引と、恨みを買う間合いだけ。細かいことは「遊び方」に載っています。</p>}
       {decider(g) && <p class="after">{decider(g)}</p>}
+      <ol class="tops">
+        {order.map((l) => (
+          <li key={l.seat} class={`${l.saved ? '' : 'lost'} ${winners.includes(l.seat) ? 'win' : ''}`}>
+            <Head who={g.host.players[l.seat]!.who} face={winners.includes(l.seat) ? 1 : l.saved ? 0 : 3} size={44} />
+            <b><Flag i={l.seat} /><span>{g.host.players[l.seat]!.name}</span>{winners.includes(l.seat) && <Icon n="crown" size={20} class="crown" />}</b>
+            {l.seat === me && <small>あなた</small>}
+            <strong>{l.saved ? <>{l.total}<small>点</small></> : <small class="no">乗れず</small>}</strong>
+          </li>
+        ))}
+      </ol>
       <ol class="ranks">
         {order.map((l) => {
           const s = g.view.seats[l.seat]!;

@@ -45,7 +45,7 @@ export function Enter({ code: first, onClose, onJoin }: { code: string; onClose:
       {first ? <Btn tone="shu" icon="next" class="tall" onClick={join}>{first.slice(0, 3)} {first.slice(3)} に入る</Btn> : (
         <div class="doors">
           <Btn tone="shu" class="tall" off={busy} onClick={() => void make()}>{busy ? '用意しています' : '部屋を作る'}</Btn>
-          <p class="or">作った人から聞いた数字で入る</p>
+          <p class="or">あいことばで入る</p>
           <form class="codein" onSubmit={(e) => { e.preventDefault(); join(); }}>
             <input type="text" inputMode="numeric" pattern="[0-9]*" maxLength={6} value={code} aria-label="あいことば。6けたの数字" autocomplete="off" placeholder="000000"
               onInput={(e) => { const v = e.currentTarget.value.normalize('NFKC').replace(/\D/g, '').slice(0, 6); e.currentTarget.value = v; setCode(v); setWhy(''); }} />
@@ -156,10 +156,11 @@ export function NextFoot({ net, onLeave }: { net: Net; onLeave: () => void }) {
   return <><p class="waiting">{r.seats[r.host]?.name ?? '部屋の主'}が次を決めるのを待っています。</p><Btn icon="back" class="short" onClick={onLeave}>部屋を出る</Btn></>;
 }
 
-/** 毎秒かき直す */
-const useClock = (ms: number): void => {
+/** 決まった間隔でかき直す。0 なら何もしない */
+export const useClock = (ms: number): void => {
   const [, tick] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
+    if (!ms) return undefined;
     const id = setInterval(() => tick(0), ms);
     return () => clearInterval(id);
   }, [ms]);
@@ -175,18 +176,20 @@ export function Left({ net, mine }: { net: Net; mine: boolean }) {
   return <span class={`left ${s <= 10 ? 'hot' : ''}`} role="timer" aria-label={`残り${s}秒`}><Icon n="clock" size={15} />{s}</span>;
 }
 
-/** 待たせている人に声をかける。長くかかるときは、CPUに代わってもらう */
-export function Nudge({ g, net }: { g: Game; net: Net }) {
-  useClock(1000);
-  const [poked, setPoked] = useState(0);
+/** 待たせている人。しばらくしたらつつけて、長くかかるときや席を外しているときは、CPUに代わってもらえる */
+export interface Late { i: number; name: string; how: 'poke' | 'cover' }
+export function lagging(g: Game, net: Net): Late | null {
   const r = net.room;
   if (g.busy || !r || r.me < 0) return null;
   const i = waiting(g.view).find((x) => x !== r.me && r.seats[x] && !r.seats[x]!.cpu && !r.seats[x]!.sub);
   if (i === undefined) return null;
   const s = r.seats[i]!;
   const t = Date.now() - net.since;
-  if (!s.on || t > 57_000) return <Btn icon="next" class="mid" onClick={() => net.cover(i)}>{s.name}の代わりをCPUに頼む</Btn>;
-  if (t < 12_000) return null;
+  return !s.on || t > 57_000 ? { i, name: s.name, how: 'cover' } : t < 12_000 ? null : { i, name: s.name, how: 'poke' };
+}
+export function Nudge({ net, late }: { net: Net; late: Late }) {
+  const [poked, setPoked] = useState(0);
+  if (late.how === 'cover') return <Btn icon="next" class="mid" label={`${late.name}の代わりを、CPUに頼む`} onClick={() => net.cover(late.i)}>CPUに代わってもらう</Btn>;
   const rest = Date.now() - poked < 9000;
-  return <Btn icon="bell" class="mid" off={rest} onClick={() => { if (!rest) { setPoked(Date.now()); net.poke(i); } }}>{s.name}をつつく</Btn>;
+  return <Btn icon="bell" class="mid" off={rest} label={`${late.name}をつつく`} onClick={() => { if (!rest) { setPoked(Date.now()); net.poke(late.i); } }}>つつく</Btn>;
 }

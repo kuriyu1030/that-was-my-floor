@@ -43,7 +43,7 @@ export function Setup({ onClose, onStart, warn }: { onClose: () => void; onStart
       <h3>いっしょに流される人</h3>
       <div class="mix">
         <div class="heads">{mates.map((i) => <span key={i}><Head who={i} size={58} /><small>{FOLK[i]!.name}</small></span>)}</div>
-        <button type="button" class="redo" aria-label="入れ替える" onClick={() => setMates(draw(who, mates.length, mates))}><Icon n="split" size={22} /><small>入れ替え</small></button>
+        <button type="button" class="redo" aria-label="入れ替える" onClick={() => setMates(draw(who, mates.length, mates))}><Icon n="swap" size={22} /><small>入れ替え</small></button>
       </div>
       <div class="seg" role="radiogroup" aria-label="人数">
         {[1, 2, 3].map((n) => <button type="button" key={n} role="radio" aria-checked={mates.length === n} class={mates.length === n ? 'on' : ''} onClick={() => setMates(n < mates.length ? mates.slice(0, n) : [...mates, ...draw(who, 7).filter((i) => !mates.includes(i))].slice(0, n))}>{n + 1}人</button>)}

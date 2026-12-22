@@ -148,6 +148,7 @@ export function App({ stage }: { stage: Stage }) {
       navigator.vibrate?.([40, 60, 40]);
       live.current?.note(`${n.players[from]?.name ?? 'だれか'}が、肩をつついた。`, 'bell');
     };
+    n.onLate = () => { snd('no'); live.current?.note('時間切れ。CPUが、1手だけ動かした。', 'clock'); };
     setSheet(null);
     tick(0);
   };

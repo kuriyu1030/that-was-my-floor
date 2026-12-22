@@ -139,6 +139,7 @@ export async function show(g: Game, ev: Ev): Promise<void> {
     case 'day': {
       disp.day = ev.day;
       disp.first = ev.first;
+      disp.phase = { t: 'dawn', isles: [], i: 0, ev: -1, ask: null, need: [], ans: [], left: 0 };
       void s.mist(false);
       g.banner({ t: 'day', day: ev.day });
       snd('day');
@@ -247,6 +248,7 @@ export async function show(g: Game, ev: Ev): Promise<void> {
     }
     case 'float': {
       if (d) void s.nudge(d, 0.14);
+      void giveWay(g, ev.at);
       await Promise.all(ev.at.map(async (c, i) => {
         await tw.wait(i * 130);
         const b = s.crate(c, { t: 'C', n: -1, up: false, seen: 0 });
@@ -328,6 +330,7 @@ export async function show(g: Game, ev: Ev): Promise<void> {
       if (!d || !p) return;
       p.hand.pop();
       snd('card');
+      void giveWay(g, [ev.at]);
       await toss(g, 'card', [d.x, d.y, 90], [wx(ev.at), wy(ev.at), 40], 300, 40, { kind: ev.kind, k: 0.6 });
       // 何を置いたのかが読めるだけ、間を取る。床になったら、絵は残らない
       const p2 = s.prop('card', wx(ev.at), wy(ev.at), 40, { kind: ev.kind, k: 0.6 });
@@ -434,10 +437,10 @@ export async function show(g: Game, ev: Ev): Promise<void> {
     }
     case 'mail': {
       if (!d || !p) return;
-      await boatIn(g);
+      const b = await boatIn(g);
       if (p.hand.length && (ev.kind || seat !== g.host.me)) {
         snd('card');
-        await toss(g, 'note', [d.x, d.y, 80], [wx(SOS) + 96, wy(SOS) - 6, 40], 620, 90, { k: 0.9 }, 0.5);
+        await toss(g, 'note', [d.x, d.y, 80], [b.x, b.y, 30], 620, 90, { k: 0.9 }, 0.5);
         p.hand.pop();
         p.mail = ev.kind ? idOf(ev.kind) : 0;
         snd('stamp');
@@ -530,7 +533,8 @@ export async function show(g: Game, ev: Ev): Promise<void> {
       void s.lightning();
       g.banner({ t: 'die', n: ev.n, seats: ev.seats });
       snd('dice');
-      await tw.wait(ev.n ? 1900 : 1500);
+      // 目が止まってから、だれの島かを読めるだけ待つ
+      await tw.wait(ev.n ? 2250 : 1600);
       g.banner(null);
       const i = ev.seats[Math.floor(Math.random() * ev.seats.length)];
       if (i !== undefined) g.chat(i, 'storm');
@@ -575,24 +579,54 @@ async function haul(g: Game, d: Doll, at: number, kind: Kind | null, how: 'hook'
   await fetch(g, c, d, kind);
 }
 
-const BOAT = new WeakMap<Game, Prop>();
-async function boatIn(g: Game): Promise<void> {
-  if (BOAT.has(g)) return;
+/** 荷を預かる小舟と、つないだマス */
+const BOAT = new WeakMap<Game, { b: Prop; cell: number }>();
+/** 小舟をつなぐ所。SOSから数えて、いちばん近い空いた海 */
+function berth(g: Game, not: number[] = []): number {
+  const seen = new Set([SOS]);
+  for (const c of seen) {
+    for (const n of [c + 1, c - 1, c + 256, c - 256]) {
+      if (seen.has(n)) continue;
+      if (!g.disp.floors[n] && !g.stage.crates.has(n) && !not.includes(n)) return n;
+      seen.add(n);
+    }
+  }
+  return SOS + 1;
+}
+/** 島の外側の向き */
+const away = (cell: number): number => (wx(cell) < wx(SOS) ? -1 : 1);
+async function boatIn(g: Game): Promise<Prop> {
+  const was = BOAT.get(g);
+  if (was) return was.b;
   const { stage: s } = g;
-  const b = s.prop('boat', wx(SOS) + 520, wy(SOS) - 4, 0, { k: 1, front: true, keep: true });
-  BOAT.set(g, b);
+  const cell = berth(g);
+  const [x, y, dir] = [wx(cell), wy(cell) + 6, away(cell)];
+  const b = s.prop('boat', x + dir * 430, y, 0, { k: 1, kx: dir, front: false, keep: true });
+  BOAT.set(g, { b, cell });
   snd('bell');
-  await s.tw.go(1100, (t) => { b.x = wx(SOS) + 98 + 430 * (1 - t); b.rot = Math.sin(t * 14) * 0.05 * (1 - t); }, out);
+  await s.tw.go(1100, (t) => { b.x = x + dir * 430 * (1 - t); b.rot = Math.sin(t * 14) * 0.05 * (1 - t); }, out);
+  return b;
+}
+/** つないだ所に箱が来るなら、よける */
+async function giveWay(g: Game, cells: number[]): Promise<void> {
+  const o = BOAT.get(g);
+  if (!o || !cells.includes(o.cell)) return;
+  const { b } = o;
+  o.cell = berth(g, cells);
+  const [x0, y0, x1, y1] = [b.x, b.y, wx(o.cell), wy(o.cell) + 6];
+  await g.stage.tw.go(620, (t) => { b.x = x0 + (x1 - x0) * t; b.y = y0 + (y1 - y0) * t; b.rot = Math.sin(t * 12) * 0.05 * (1 - t); }, both);
 }
 async function boatOut(g: Game): Promise<void> {
-  const b = BOAT.get(g);
-  if (!b) return;
+  const o = BOAT.get(g);
+  if (!o) return;
   BOAT.delete(g);
   const { stage: s } = g;
+  const { b } = o;
+  const dir = away(o.cell);
   s.props.add(b);
   const x = b.x;
-  b.kx = -1;
-  await s.tw.go(1500, (t) => { b.x = x + 620 * t; b.rot = Math.sin(t * 16) * 0.04; }, (t) => t * t);
+  b.kx = -dir;
+  await s.tw.go(1500, (t) => { b.x = x + dir * 620 * t; b.rot = Math.sin(t * 16) * 0.04; }, (t) => t * t);
   s.props.delete(b);
 }
 
