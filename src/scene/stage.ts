@@ -11,6 +11,8 @@ import type { Tex } from './gl.ts';
 import { HOURS, Sea } from './sea.ts';
 import type { Hour, Palette, Shore } from './sea.ts';
 import { Tweens, back, both, lin, out } from './tween.ts';
+import { fit } from './view.ts';
+import type { Span, Spot, View } from './view.ts';
 
 /** マスの間隔 */
 export const GX = 103;
@@ -78,6 +80,8 @@ export class Stage {
   pad = { t: 0, r: 0, b: 0, l: 0 };
   /** 手元のふちから盤へ張り出す札の厚み。押してもらうマスは、ここにも入れない */
   lip = { r: 0, b: 0 };
+  /** 左上の角に置いた札の、右端と下端（CSS画素）。床や人が、その裏に入らないようにする */
+  nook: { r: number; b: number } | null = null;
   /** 手元も帯もしまって、画面いっぱいを盤に使っている */
   bare = false;
   /** 題字の裏の見本。番の印を出さない */
@@ -299,15 +303,13 @@ export class Stage {
   // -------------------------------------------------------------- カメラ
 
   /** 盤全体が入る位置と拡大率 */
-  private fit(cells?: number[]): { x: number; y: number; z: number } {
+  private fit(cells?: number[]): View {
     const list = cells ?? [...this.crates.keys(), ...this.dolls.map((d) => d.cell)];
     const more = cells ? [] : this.extra;
     if (!list.length) return { x: 0, y: 0, z: 0.8 };
     const xs = list.map(wx);
     const ys = list.map(wy);
     const pad = this.edge();
-    // all は島の端、must は必ず見せるマスの端。右と下は、張り出した札の分（lip）だけ、must を内側に置く
-    type Span = { all: [number, number]; must: [number, number] | null; size: number; lip: number };
     const far = (v: number[], n: number, m: number): [number, number] => [Math.min(...v) - n, Math.max(...v) + m];
     const X: Span = { all: far(xs, GX * 1.12, GX * 1.12), must: more.length ? far(more.map(wx), GX * 0.62, GX * 0.58) : null, size: Math.max(80, this.w - pad.l - pad.r), lip: this.lip.r };
     const Y: Span = { all: far(ys, GY * 1.56, GY * 1.35), must: more.length ? far(more.map(wy), GY * 0.75, GY * 0.58) : cells ? null : far(ys, 0, GY * 0.84), size: Math.max(80, this.h - pad.t - pad.b), lip: this.lip.b };
@@ -319,16 +321,10 @@ export class Stage {
       X.all = [Math.min(Math.min(...xs) - GX * 0.8, x0), Math.max(Math.max(...xs) + GX * 0.8, x1)];
       Y.all = [Math.min(Y.all[0], y0), Math.max(Math.max(...ys) + GY * 0.7, y1)];
     }
-    const from = (a: Span): number => Math.min(a.all[0], a.must?.[0] ?? a.all[0]);
-    const most = (a: Span): number => Math.min(a.size / (a.all[1] - from(a)), a.must ? (a.size - a.lip) / (a.must[1] - from(a)) : 9);
-    const z = Math.min(1.28, Math.max(0.26, Math.min(most(X), most(Y))));
-    const mid = (a: Span): number => {
-      const half = a.size / 2 / z;
-      if (!a.must) return (a.all[0] + a.all[1]) / 2;
-      // 小さい画面に収まりきらない島では、必ず見せるマスのほうを取る
-      return Math.min(a.must[0] + half, Math.max(a.must[1] + a.lip / z - half, (from(a) + Math.max(a.all[1], a.must[1] + a.lip / z)) / 2));
-    };
-    return { x: mid(X), y: mid(Y), z };
+    // 角の札の裏に入れたくないのは、床と、押してもらうマスと、人の頭まで
+    const nook: Spot | null = this.nook && !this.bare ? [this.nook.r - pad.l, this.nook.b - pad.t] : null;
+    const spots = nook ? [...[...list, ...more].map((c): Spot => [wx(c) - GX * 0.5, wy(c) - GY * 0.54]), ...(cells ? [] : this.dolls.filter((d) => !d.off)).map((d): Spot => [wx(d.cell) - GX * 0.33, wy(d.cell) - GY * 1.12])] : [];
+    return fit(X, Y, spots, nook);
   }
   frame(now = false): void {
     if (this.free) return;

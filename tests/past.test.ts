@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { decide } from '../src/cpu/brain.ts';
 import { bundles } from '../src/play/pace.ts';
-import { Past, recall, whenOf } from '../src/play/past.ts';
+import { Past, recall, skies, whenOf } from '../src/play/past.ts';
+import type { Sky } from '../src/play/words.ts';
 import { waiting } from '../src/rules/can.ts';
 import { apply, start } from '../src/rules/flow.ts';
 import type { Ev } from '../src/rules/flow.ts';
@@ -53,6 +54,43 @@ describe('これまで', () => {
       }
       expect(kept).toEqual(recall([], all));
       expect(whenOf(s)).toBe('帰る日');
+    }
+  });
+
+  it('今日の天気は、最後の朝にめくった札だけ', () => {
+    const evs = [
+      E({ e: 'day', day: 2, first: 1 }), E({ e: 'sky', sky: 'rain', seats: [1, 0] }), E({ e: 'turn', seat: 1, half: 0 }),
+      E({ e: 'day', day: 3, first: 0 }), E({ e: 'sky', sky: 'wreck', seats: [0], dry: true }), E({ e: 'nodrift', seats: [0], why: 'port' }), E({ e: 'sky', sky: 'clear', seats: [1] }), E({ e: 'turn', seat: 0, half: 0 }),
+    ];
+    expect(skies(evs)).toEqual([{ sky: 'wreck', seats: [0], dry: true }, { sky: 'clear', seats: [1], dry: false }]);
+    expect(skies(evs.slice(0, 3))).toEqual([{ sky: 'rain', seats: [1, 0], dry: false }]);
+    // 朝になってから、まだ1枚もめくっていない
+    expect(skies(evs.slice(0, 4))).toEqual([]);
+    expect(skies([])).toEqual([]);
+  });
+
+  it('途中から開いた人にも、見ていた人と同じ天気の札が並ぶ', () => {
+    for (const rule of [SIX, TEN]) {
+      const s = create({ n: 4, rule, seed: `sky-${rule.id}` });
+      const rng = seedRng('sky');
+      const rnd = (): number => next(rng);
+      let kept: Ev[] = [];
+      let shown: Sky[] = [];
+      const play = (evs: Ev[]): void => {
+        for (const e of evs) {
+          if (e.e === 'day') shown = [];
+          else if (e.e === 'sky') shown = [...shown, { sky: e.sky, seats: e.seats, dry: !!e.dry }];
+        }
+        kept = recall(kept, evs);
+        expect(skies(kept)).toEqual(shown);
+      };
+      play(start(s));
+      while (s.phase.t !== 'over') {
+        const seat = waiting(s)[0]!;
+        play(apply(s, seat, decide(look(s, seat), seat, rnd)));
+        // 番が始まるころには、だれもが、どれか1枚の島にいる
+        if (s.phase.t === 'turn') expect(shown.flatMap((x) => x.seats).sort()).toEqual([0, 1, 2, 3]);
+      }
     }
   });
 

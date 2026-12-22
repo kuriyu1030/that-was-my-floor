@@ -154,6 +154,8 @@ export async function show(g: Game, ev: Ev): Promise<void> {
       s.point(-1);
       void s.mist(false);
       await rest(g);
+      // きのうの天気は、ここでしまう
+      g.skies = [];
       g.banner({ t: 'day', day: ev.day });
       snd('day');
       const { days, mail } = disp.rule;
@@ -163,13 +165,17 @@ export async function show(g: Game, ev: Ev): Promise<void> {
     }
     case 'toolset': if (d) { snd('tap'); await s.nudge(d); } return;
     case 'sky': {
-      g.banner({ t: 'sky', sky: ev.sky, seats: ev.seats });
+      const card = { sky: ev.sky, seats: ev.seats, dry: !!ev.dry };
+      g.banner({ t: 'sky', ...card });
       snd(ev.sky === 'fog' ? 'fog' : ev.sky === 'rain' ? 'rainy' : 'sky');
       if (ev.sky === 'fog') void s.mist(true);
       else void s.mist(false);
       for (const i of ev.seats) void s.nudge(s.dolls[i]!, 0.07);
       await tw.wait(g.brief ? 700 : BOARD.sky(ev.seats.includes(g.host.me)));
+      // まん中の札は、そのまま左へ移して、今日いっぱい出しておく
+      g.skies = [...g.skies, card];
       await clear(g);
+      if (!g.brief) snd('card');
       return;
     }
     case 'gain': {

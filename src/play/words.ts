@@ -30,6 +30,10 @@ export const SKY_NAME: Record<Weather, { name: string; use: string }> = {
   clear: { name: '透き通る海', use: '伏せた箱を1つ、自分だけのぞけます。' },
 };
 
+/** 朝にめくった天気の札。島ごとに1枚。dry は、港のない島に来た難破船 */
+export interface Sky { sky: Weather; seats: number[]; dry?: boolean }
+export const skyUse = (x: Sky): string => (x.dry ? 'この島には港がないので、何も流れ着きません。' : SKY_NAME[x.sky].use);
+
 /** 手番でなくても言えること */
 export const SAY = ['それ、床なんだけど。', 'ありがとう。', 'ごめん。', 'ちょっと待って。', 'いい話がある。', '助けて。', '見逃して。', '……。'] as const;
 
@@ -56,10 +60,13 @@ const SKY: Record<Weather, string> = {
   clear: 'から、海の底まで見える',
 };
 
+/** だれのいる島か */
+export const isleOf = (seats: readonly number[], name: (i: number) => string, all: number, and = 'と'): string => `${seats.length === all && all > 1 ? 'みんな' : seats.map(name).join(and)}の島`;
+
 /** 出来事を1行の文にする。記録と読み上げに使う。all は遊んでいる人数 */
 export function tell(ev: Ev, name: (i: number) => string, all: number): string | null {
   const n = (i: number): string => name(i);
-  const isle = (list: readonly number[], and: string): string => `${list.length === all && all > 1 ? 'みんな' : list.map(n).join(and)}の島`;
+  const isle = (list: readonly number[], and: string): string => isleOf(list, n, all, and);
   switch (ev.e) {
     case 'day': return `${ev.day}日目の朝。`;
     case 'sky': return `${isle(ev.seats, 'と')}${SKY[ev.sky]}。`;
@@ -166,7 +173,7 @@ export const guide = (r: Rule): { head: string; text: string }[] => [
   { head: '行動', text: `となりの箱か施設を取る。箱を2つまで浮かべる。水をくむ。魚をとる。このうち1つだけです。水と食料は、1回で${r.gather}つ増えます。人が乗っている床は取れません。` },
   { head: '手札', text: '行動のあとに、1枚だけ。そのまま使うか、箱2つにばらして、となりの海に浮かべます。施設の札は、床として置きます。代わりに道具を使ってもかまいません。番の終わりに5枚をこえていたら、こえた分は捨てます。' },
   { head: '取引', text: '自分の番に、同じ島の人と。同じ人に話せるのは1回ずつ。歩く、行動、手札のどれかを済ませると、また話せます。3回断られたら、その番はもう聞いてもらえません。ほかの人の番でも、話を持ちかけておけます。' },
-  { head: '朝', text: '人のいる島ごとに天気が決まり、その島に港があれば、箱が流れ着きます。' },
+  { head: '朝', text: '人のいる島ごとに、天気の札を1枚めくります。その島に港があれば、箱も流れ着きます。めくった札は、次の朝まで左に出ています。押すと、大きく読めます。' },
   { head: '夕方', text: '上かとなりにある雨水タンク、漁網、引き揚げ機を、どれか1つだけ使えます。そのあと食事で、水と食料が1つずつ減ります。足りないと、その分だけ疲れます。食後に両方余っていれば、1つずつ使って疲れを1つとれます。' },
   { head: '嵐', text: `夜にサイコロを振ります。1と2なら1人、3と4なら2人、5と6なら3人まで。「先」の人から順に当たり、自分の島の床を1枚ずつ流されます。どれを流すかは、本人が選びます。${r.gale ? `${r.days - 1}日目の夜は大嵐で、全員です。` : ''}` },
   { head: '最後の日', text: r.floatLast ? '何も変わりません。' : '海が荒れて、行動の「浮かべる」はできません。橋は、手札をばらして架けます。施設の札を置いても、橋になります。' },

@@ -3,7 +3,7 @@ import type { Ev } from '../rules/flow.ts';
 import { turnOf } from '../rules/can.ts';
 import type { State } from '../rules/state.ts';
 import { gist, tell } from './words.ts';
-import type { Cast } from './words.ts';
+import type { Cast, Sky } from './words.ts';
 
 /** 開き直した人に渡すのは、おとといの朝から */
 const KEEP = 3;
@@ -15,6 +15,16 @@ export function recall(past: readonly Ev[], evs: readonly Ev[]): Ev[] {
   const all = [...past, ...evs.filter((e) => !SMALL.has(e.e))];
   const days = all.flatMap((e, i) => (e.e === 'day' ? [i] : []));
   return days.length ? all.slice(days.at(-KEEP) ?? days[0]) : [];
+}
+
+/** 最後の朝にめくられた、天気の札 */
+export function skies(past: readonly Ev[]): Sky[] {
+  let list: Sky[] = [];
+  for (const e of past) {
+    if (e.e === 'day') list = [];
+    else if (e.e === 'sky') list.push({ sky: e.sky, seats: e.seats, dry: !!e.dry });
+  }
+  return list;
 }
 
 /** 一日のうちの、いつごろか */

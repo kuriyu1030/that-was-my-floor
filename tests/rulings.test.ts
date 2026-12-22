@@ -55,6 +55,17 @@ describe('盤面が変わる場面', () => {
     expect(supply(t.s)).toBe(before);
     expect(t.s.phase.t).toBe('turn');
   });
+  test('港のない島に来た難破船には、何も流れ着かない印が付く', () => {
+    const t = new Table({ n: 2, skies: ['wreck', 'wreck'] });
+    t.board({ C2: '?W' });
+    t.move(1, 'D4');
+    t.do(0, { c: 'tool', tool: 'dive' });
+    t.do(1, { c: 'tool', tool: 'dive' });
+    t.toNoon();
+    const wrecks = t.log.filter((e) => e.e === 'sky');
+    expect(wrecks).toEqual([{ e: 'sky', seats: [0], sky: 'wreck' }, { e: 'sky', seats: [1], sky: 'wreck', dry: true }]);
+    expect(t.log.filter((e) => e.e === 'nodrift')).toMatchObject([{ seats: [1], why: 'port' }]);
+  });
   test('06 唯一の橋を取ったら、離れた相手とは通常取引できない', () => {
     const t = new Table();
     t.board({ D3: '?G', D5: 'W' });
