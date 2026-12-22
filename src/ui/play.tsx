@@ -4,13 +4,13 @@ import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact
 import { snd } from '../audio/sound.ts';
 import { KIND_OF, isPlant } from '../rules/cards.ts';
 import type { Kind, Tool } from '../rules/cards.ts';
-import { GAUGE_MAX, HAND_MAX, craneSeats, dealSeats, hasPort, radioSeats, sameIsle, supply, toolAlive, turnOf, waiting } from '../rules/can.ts';
+import { GAUGE_MAX, HAND_MAX, craneSeats, dealSeats, radioSeats, sameIsle, supply, toolAlive, turnOf, waiting } from '../rules/can.ts';
 import { weary, worth } from '../rules/flow.ts';
 import type { State } from '../rules/state.ts';
 import { SPEED } from '../play/game.ts';
 import type { Game, Leg, Mark, Pop } from '../play/game.ts';
 import { whenOf } from '../play/past.ts';
-import { KIND, SAY, SKY_NAME, TOOL } from '../play/words.ts';
+import { KIND, SAY, SKY_NAME, TOOL, skyUse } from '../play/words.ts';
 import type { Cast } from '../play/words.ts';
 import { GY, wx, wy } from '../scene/stage.ts';
 import type { Stage } from '../scene/stage.ts';
@@ -19,6 +19,7 @@ import { DealMaker, DealReply } from './deal.tsx';
 import { Left, Nudge, lagging, useClock } from './online.tsx';
 import { usePads } from './pads.ts';
 import { Btn, Card, Die, Flag, Head, Icon, Lines, Paper, Pic, Pips, SkyPic, ToolPic } from './parts.tsx';
+import { SkySheet, Today } from './sky.tsx';
 
 export const useBump = (listen: (f: () => void) => () => void): void => {
   const [, tick] = useReducer((n: number) => n + 1, 0);
@@ -633,7 +634,7 @@ function Board({ g, b, face, still, bye }: { g: Game; b: NonNullable<Game['ban']
     const sub = b.day === r.days ? '帰る日。海が荒れて、箱は浮かべられない。橋は、手札をばらして架ける。' : b.day === r.mail ? '午後、船が荷を1つ預かってくれる。' : b.day === r.days - 1 ? '今夜は大嵐になる。' : '';
     return <div class={`ban day ${out}`} role="status"><b>{b.day}</b><span>日目</span>{sub && <p>{sub}</p>}</div>;
   }
-  if (b.t === 'sky') return <div class={`ban sky ${out}`} role="status"><SkyPic w={b.sky} /><div><span class="who">{b.seats.map((i) => <Head key={i} who={g.host.players[i]!.who} size={30} />)}</span><b>{SKY_NAME[b.sky].name}</b><p>{b.sky === 'wreck' && !hasPort(g.disp, g.disp.seats[b.seats[0]!]!.at) ? 'この島には港がないので、何も流れ着きません。' : SKY_NAME[b.sky].use}</p></div></div>;
+  if (b.t === 'sky') return <div class={`ban sky ${out}`} role="status"><SkyPic w={b.sky} /><div><span class="who">{b.seats.map((i) => <Head key={i} who={g.host.players[i]!.who} size={30} />)}</span><b>{SKY_NAME[b.sky].name}</b><p>{skyUse(b)}</p></div></div>;
   if (b.t === 'dusk') return <div class={`ban plain ${out}`} role="status"><b>夕方</b><p>水と食料を1つずつ使う。</p></div>;
   return <div class={`ban storm ${out}`} role="status">{b.n > 0 && <Die n={face} />}<div class={still ? '' : 'roll'}><b>{b.n ? '嵐' : '大嵐'}</b><p class="who">{b.seats.map((i) => <Head key={i} who={g.host.players[i]!.who} face={2} size={36} />)}</p><p>{!b.n ? '全員の島から、床が1枚ずつ流される。' : b.seats.length > 1 ? `この${b.seats.length}人の島から、床が1枚ずつ流される。` : 'この人の島から、床が1枚流される。'}</p></div></div>;
 }
@@ -691,7 +692,7 @@ export function PastSheet({ g, onClose }: { g: Game; onClose: () => void }) {
 export function Play({ g, onMenu, onOver }: { g: Game; onMenu: () => void; onOver: () => void }) {
   stage = g.stage;
   useBump(useRef((f: () => void) => g.listen(f)).current);
-  const [open, setOpen] = useState<null | 'say' | 'log' | 'tool' | 'deal' | 'wish' | number>(null);
+  const [open, setOpen] = useState<null | 'say' | 'log' | 'tool' | 'deal' | 'wish' | 'sky' | number>(null);
   const root = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -726,7 +727,10 @@ export function Play({ g, onMenu, onOver }: { g: Game; onMenu: () => void; onOve
       {g.host.lock ? <Teach g={g} onQuit={onMenu} /> : (
         <>
           <Days g={g} onMenu={onMenu} onLog={() => setOpen('log')} />
-          <aside class="mates" data-pad>{mates.map((i) => <Mate key={i} g={g} i={i} onClick={() => setOpen(i)} />)}</aside>
+          <div class={`rail m${mates.length}`} style={{ '--m': mates.length, '--n': g.disp.n }}>
+            <aside class="mates" data-pad>{mates.map((i) => <Mate key={i} g={g} i={i} onClick={() => setOpen(i)} />)}</aside>
+            <Today g={g} onOpen={() => setOpen('sky')} />
+          </div>
         </>
       )}
       <Banner g={g} />
@@ -749,6 +753,7 @@ export function Play({ g, onMenu, onOver }: { g: Game; onMenu: () => void; onOve
       )}
       {open === 'say' && <Paper title="ひとこと" onClose={() => setOpen(null)}><div class="says">{SAY.map((x, i) => <button type="button" key={x} class={i === 0 ? 'main' : ''} onClick={() => { setOpen(null); g.host.say(i); }}>{x}</button>)}</div></Paper>}
       {open === 'log' && <PastSheet g={g} onClose={() => setOpen(null)} />}
+      {open === 'sky' && <SkySheet g={g} onClose={() => setOpen(null)} />}
     </div>
   );
 }

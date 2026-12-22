@@ -50,7 +50,8 @@ type EvBody =
   | { e: 'day'; day: number; first: number }
   | { e: 'tools' }
   | { e: 'toolset'; seat: number; tool: Tool | null }
-  | { e: 'sky'; seats: number[]; sky: Weather }
+  /** dry は、港のない島に来た難破船。何も流れ着かない */
+  | { e: 'sky'; seats: number[]; sky: Weather; dry?: true }
   | { e: 'gain'; seat: number; water: number; food: number; why: Weather | Kind | 'gather' }
   | { e: 'trader'; seat: number; lost: Kind | null; got: Kind | null }
   | { e: 'peek'; seat: number; at: number | null; kind: Kind | null }
@@ -299,7 +300,7 @@ function sky(s: State, ev: Ev[]): void {
   p.ans = s.seats.map(() => null);
   const who = p.isles[p.i]!;
   const w = WEATHER_OF[p.ev]!;
-  ev.push({ e: 'sky', seats: [...who], sky: w });
+  ev.push({ e: 'sky', seats: [...who], sky: w, ...(w === 'wreck' && !hasPort(s, s.seats[who[0]!]!.at) ? { dry: true } : {}) });
   p.left = w === 'wreck' ? 2 : w === 'fog' ? 0 : 1;
 
   if (w === 'rain' || w === 'shoal') {

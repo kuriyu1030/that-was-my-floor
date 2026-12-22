@@ -3,7 +3,7 @@ import { ambience, music, snd } from '../audio/sound.ts';
 import { FOLK } from '../cpu/folk.ts';
 import type { Folk } from '../cpu/folk.ts';
 import { KIND_OF, canUse, isPlant } from '../rules/cards.ts';
-import type { Kind, Weather } from '../rules/cards.ts';
+import type { Kind } from '../rules/cards.ts';
 import {
   boatCells, boxesOn, canDive, canFloat, canLay, cannonCells, craneSeats, dealSeats, driftCells, harpoonCells, hookCells,
   linkedToSos, loose, plantCells, radioSeats, sameIsle, seaBeside, snareSeats, stormCells, supper, supply, takeable, toolAlive, waiting, walkable,
@@ -15,12 +15,12 @@ import type { State, Terms, Turn } from '../rules/state.ts';
 import type { Stage } from '../scene/stage.ts';
 import type { Host, Push } from './host.ts';
 import { AFTER, EACH, LEAD, OTHERS, PACE, bundles, read } from './pace.ts';
-import { Past, whenOf } from './past.ts';
+import { Past, skies, whenOf } from './past.ts';
 import { show } from './show.ts';
 import { blank, count } from './tally.ts';
 import type { Stat } from './tally.ts';
 import { KIND, SAY, gist, tell } from './words.ts';
-import type { Cast } from './words.ts';
+import type { Cast, Sky } from './words.ts';
 
 export type Mode =
   | { m: 'idle' }
@@ -41,7 +41,7 @@ export interface Choice { label: string; icon?: string; run: () => void; tone?: 
 export interface Pop { cell: number; title: string; lines: string[]; warn?: string; choices: Choice[] }
 export type Banner =
   | { t: 'day'; day: number }
-  | { t: 'sky'; sky: Weather; seats: number[] }
+  | ({ t: 'sky' } & Sky)
   | { t: 'dusk' }
   | { t: 'die'; n: number; seats: number[] };
 
@@ -69,6 +69,8 @@ export class Game {
   pop: Pop | null = null;
   /** 読み返すために綴じた、これまでの出来事 */
   past!: Past;
+  /** 今日めくった天気の札。次の朝まで、左に出しておく */
+  skies: Sky[] = [];
   /** 文で伝えた出来事の数と、その最後の文 */
   said = 0;
   last = '';
@@ -216,6 +218,7 @@ export class Game {
         if (p.past) {
           this.past = new Past(p.view.day, whenOf(p.view));
           for (const same of bundles(p.past)) this.bind(same);
+          this.skies = skies(p.past);
         }
         if (p.tally) this.stats = p.tally;
         else this.partial = true;
