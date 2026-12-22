@@ -4,7 +4,7 @@ import { chromium } from 'playwright';
 import type { Page } from 'playwright';
 import { decide } from '../src/cpu/brain.ts';
 import { FOLK } from '../src/cpu/folk.ts';
-import { island } from '../src/rules/grid.ts';
+import { around, island } from '../src/rules/grid.ts';
 import { waiting } from '../src/rules/can.ts';
 import { apply, fill, start } from '../src/rules/flow.ts';
 import { SIX } from '../src/rules/house.ts';
@@ -41,6 +41,8 @@ function find(score: (s: State) => number): State {
 }
 const mine = (s: State): boolean => s.phase.t === 'turn' && s.phase.seat === 0 && s.phase.step === 0 && !s.phase.sub;
 const crowd = (s: State): number => { const isle = island(s.floors, s.seats[0]!.at); return s.seats.filter((p) => isle.has(p.at)).length; };
+/** 駒が、同じマスや真下の人に隠れていない */
+const apart = (s: State): boolean => s.seats.every((p, i) => s.seats.every((q, k) => i === k || (p.at !== q.at && around(p.at)[2] !== q.at)));
 const open = (s: State): number => Object.values(s.floors).filter((f) => f.up && f.t === 'C').length;
 
 const b = await chromium.launch({ args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
@@ -66,7 +68,7 @@ async function shoot(name: string, w: number, h: number, k: number, s: State | n
   console.log(name);
 }
 const size = (s: State): number => Object.keys(s.floors).length;
-const busy = find((s) => (mine(s) && s.day >= 2 && s.day <= 4 && crowd(s) >= 3 ? size(s) + open(s) * 2 + s.seats[0]!.hand.length * 3 : 0));
+const busy = find((s) => (mine(s) && apart(s) && s.day >= 2 && s.day <= 4 && crowd(s) >= 3 ? size(s) + open(s) * 2 + s.seats[0]!.hand.length * 3 : 0));
 const talk = find((s) => {
   const t = s.phase;
   if (t.t !== 'turn' || t.sub?.t !== 'deal' || t.sub.who !== 0 || t.sub.by !== 0) return 0;
@@ -74,7 +76,7 @@ const talk = find((s) => {
   const can = fill(s.seats[0]!.hand, want) && s.seats[0]!.water >= want.water && s.seats[0]!.food >= want.food;
   return can && give.cards.length && want.cards.length && give.cards.every((c) => c.up) ? 20 + size(s) + open(s) : 0;
 });
-const wide = find((s) => (mine(s) && s.day === 5 && crowd(s) >= 2 && crowd(s) < 4 ? size(s) + open(s) * 2 + s.seats[0]!.hand.length * 3 : 0));
+const wide = find((s) => (mine(s) && apart(s) && s.day === 5 && crowd(s) >= 2 && crowd(s) < 4 ? size(s) + open(s) * 2 + s.seats[0]!.hand.length * 3 : 0));
 await Promise.all([
   shoot('card', 1200, 630, 1, null, async (p) => {
     await p.addStyleTag({ content: '.title nav { visibility: hidden; } .title h1 { width: 500px !important; left: 52px !important; top: 118px !important; }' });
