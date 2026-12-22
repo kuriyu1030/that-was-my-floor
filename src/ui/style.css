@@ -138,6 +138,8 @@ p, dd, li, .toast { word-break: auto-phrase; text-wrap: pretty; }
 .mate b { display: block; font: 400 15px/1.15 Kanban; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nums { display: flex; flex-wrap: wrap; gap: 0 6px; font: 400 15px/1.2 Kanban; }
 .nums i { font-style: normal; display: inline-flex; align-items: center; gap: 1px; } .nums .zero { color: var(--shu); } .nums .bad { color: var(--shu); }
+/* 縦の画面で3人並ぶと、数字が2行になる。枠にくっつかないように詰める */
+@media (max-width: 519px) { .mates:has(.mate:nth-child(3)) .mate { min-height: 57px; } .mates:has(.mate:nth-child(3)) .info { padding-top: 3px; } .mates:has(.mate:nth-child(3)) b { font-size: 14px; line-height: 1.1; } .mates:has(.mate:nth-child(3)) .nums { font-size: 14.5px; line-height: 1.12; } }
 .mate.now { transform: translateY(4px); }
 .mate.now::before { content: ''; position: absolute; inset: -3px; border: 3px solid var(--shu); border-radius: 9px; pointer-events: none; }
 .mate.away { filter: grayscale(.8) opacity(.75); }
