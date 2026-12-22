@@ -45,7 +45,7 @@ export function ResultSheet({ g, foot }: { g: Game; foot: ComponentChildren }) {
             <li key={l.seat} class={`${l.saved ? '' : 'lost'} ${winners.includes(l.seat) ? 'win' : ''}`}>
               <Head who={who.who} face={winners.includes(l.seat) ? 1 : l.saved ? 0 : 3} size={58} />
               <div class="what">
-                <b><Flag i={l.seat} />{who.name}{l.seat === me && <small>あなた</small>}{winners.includes(l.seat) && <Icon n="crown" size={22} class="crown" />}</b>
+                <b><Flag i={l.seat} /><span>{who.name}</span>{l.seat === me && <small>あなた</small>}{winners.includes(l.seat) && <Icon n="crown" size={22} class="crown" />}</b>
                 <div class="loot">
                   {s.mail >= 0 && <span class="sent"><Card k={KIND_OF[s.mail]!} small wish={KIND_OF[s.mail] === s.wish} /><small>船便 ×2</small></span>}
                   {s.hand.map((id) => <Card key={id} k={id >= 0 ? KIND_OF[id]! : null} small wish={id >= 0 && KIND_OF[id] === s.wish} />)}

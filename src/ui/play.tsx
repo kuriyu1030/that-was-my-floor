@@ -538,7 +538,7 @@ export function Play({ g, onMenu, onOver }: { g: Game; onMenu: () => void; onOve
         </>
       )}
       <Banner g={g} />
-      {g.toast && <div class="toast" role="status" key={g.toast.key}>{g.toast.icon && <Icon n={g.toast.icon} size={20} />}{g.toast.text}</div>}
+      {g.toast && !(g.over && !g.busy) && <div class="toast" role="status" key={g.toast.key}>{g.toast.icon && <Icon n={g.toast.icon} size={20} />}{g.toast.text}</div>}
       <Tray g={g} ask={setOpen} />
       <Prompts g={g} />
       {typeof open === 'number' && <Person g={g} i={open} close={() => setOpen(null)} />}

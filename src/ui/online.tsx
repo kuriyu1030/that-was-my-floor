@@ -116,10 +116,10 @@ export function Lobby({ net, onLeave, onBook }: { net: Net; onLeave: () => void;
       <ul class="chairs">
         {r.seats.map((s, i) => (
           <li key={`${s.who}`} class={s.on ? '' : 'away'}>
-            <Head who={s.who} size={60} />
+            <span class="face"><Head who={s.who} size={54} /><Flag i={i} /></span>
             <div>
-              <b><Flag i={i} />{s.name}</b>
-              <small>{!s.on ? '席を外しています' : s.cpu ? 'CPU' : i === r.host ? '部屋の主' : i === r.me ? 'あなた' : ''}</small>
+              <small>{!s.on ? '離席中' : s.cpu ? 'CPU' : i === r.host ? '部屋の主' : i === r.me ? 'あなた' : ''}</small>
+              <b class={[...s.name].length > 4 ? 'long' : ''}>{s.name}</b>
               {i === r.me && <button type="button" class="reface" aria-expanded={face} onClick={() => { snd('tap'); setFace(!face); }}>{face ? '決まり' : '姿を替える'}</button>}
             </div>
             {boss && i !== r.me && <button type="button" class="out" aria-label={`${s.name}を外す`} onClick={() => { snd('tap'); net.up(s.cpu ? { t: 'cpu', on: false, seat: i, who: s.who } : { t: 'kick', seat: i, who: s.who }); }}><Icon n="close" size={16} /></button>}
