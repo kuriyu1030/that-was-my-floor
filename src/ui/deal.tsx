@@ -8,11 +8,6 @@ import type { Game } from '../play/game.ts';
 import { KIND } from '../play/words.ts';
 import { Btn, Card, Flag, Head, Icon, Paper, Pic } from './parts.tsx';
 
-export const lineOf = (g: { cards: (Kind | null | '?')[]; water: number; food: number }): string => {
-  const a = [...g.cards.map((k) => (k && k !== '?' ? KIND[k].name : '何か1枚')), ...(g.water ? [`水${g.water}`] : []), ...(g.food ? [`食料${g.food}`] : [])];
-  return a.length ? a.join('、') : 'なし';
-};
-
 function Stock({ icon, name, n, max, set }: { icon: string; name: string; n: number; max: number; set: (n: number) => void }) {
   return (
     <div class="stock">

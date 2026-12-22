@@ -29,7 +29,6 @@ export const SKY_NAME: Record<Weather, { name: string; use: string }> = {
   trader: { name: '漂流商人', use: '手札を1枚、中身の分からない札と替えてくれます。' },
   clear: { name: '透き通る海', use: '伏せた箱を1つ、自分だけのぞけます。' },
 };
-export const FLAG = ['十字', '丸', '横一文字', 'ひし形'] as const;
 
 /** 手番でなくても言えること */
 export const SAY = ['それ、床なんだけど。', 'ありがとう。', 'ごめん。', 'ちょっと待って。', 'いい話がある。', '助けて。', '見逃して。', '……。'] as const;

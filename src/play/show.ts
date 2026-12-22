@@ -1,11 +1,10 @@
 // 出来事を、盤の上の動きとして見せる
 import { ambience, music, sfx as snd } from '../audio/sound.ts';
-import { FOLK } from '../cpu/folk.ts';
-import { KIND_OF, KINDS } from '../rules/cards.ts';
+import { KIND_OF } from '../rules/cards.ts';
 import type { Kind } from '../rules/cards.ts';
 import type { Ev } from '../rules/flow.ts';
-import { SOS, around, island } from '../rules/grid.ts';
-import { GX, GY, back, both, lin, out, wx, wy } from '../scene/stage.ts';
+import { SOS, around } from '../rules/grid.ts';
+import { GY, back, both, lin, out, wx, wy } from '../scene/stage.ts';
 import type { Crate, Doll, Prop } from '../scene/stage.ts';
 import type { Game } from './game.ts';
 
@@ -612,6 +611,3 @@ async function finale(g: Game, result: { lines: { seat: number; saved: boolean }
   s.props.delete(ship);
   if (!g.brief) music(g.host.me < 0 || saved.includes(g.host.me) ? 'win' : 'lose');
 }
-
-export const nameOf = (who: number): string => FOLK[who]!.name;
-export { GX, KINDS, island };

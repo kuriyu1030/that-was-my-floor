@@ -4,7 +4,7 @@
 
 import { KIND_OF, isPlant } from './cards.ts';
 import type { Kind } from './cards.ts';
-import { SOS, around, cx, cy, dist, island, linked, walks } from './grid.ts';
+import { SOS, around, dist, island, linked, walks } from './grid.ts';
 import type { State, Turn } from './state.ts';
 
 export const HAND_MAX = 5;
@@ -196,7 +196,3 @@ export function waiting(s: State): number[] {
       return [];
   }
 }
-
-export const inDirection = (a: number, b: number): [number, number] => [
-  Math.sign(cx(b) - cx(a)), Math.sign(cy(b) - cy(a)),
-];
