@@ -4,10 +4,12 @@ import {
   boatCells, canDive, cannonCells, craneSeats, dealSeats, driftCells, harpoonCells, hookCells,
   plantCells, sameIsle, snareSeats, stormCells, supply, takeable, waiting,
 } from '../src/rules/can.ts';
-import { apply } from '../src/rules/flow.ts';
+import { KIND_OF } from '../src/rules/cards.ts';
+import { apply, choose } from '../src/rules/flow.ts';
 import { islands } from '../src/rules/grid.ts';
 import { look, lookEv } from '../src/rules/look.ts';
-import type { State } from '../src/rules/state.ts';
+import { PLAN, create } from '../src/rules/state.ts';
+import type { State, Terms } from '../src/rules/state.ts';
 import { Table, spot } from './table.ts';
 
 const cells = (a: number[]): number[] => [...a].sort((x, y) => x - y);
@@ -84,6 +86,15 @@ describe('盤面が変わる場面', () => {
     expect(takeable(t.s, spot('D2'))).toEqual([spot('D3')]);
     expect(cannonCells(t.s, spot('D2'))).toEqual([spot('D3')]);
     expect(stormCells(t.s, 0)).toEqual([spot('D3')]);
+  });
+  test('港の床は、くじで決まった場所から始める人の色になる', () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 12; i++) {
+      const s = create({ n: 4, rule: PLAN, seed: `iro${i}` });
+      s.seats.forEach((p, seat) => expect(s.floors[p.at]).toMatchObject({ t: 'P', n: seat }));
+      seen.add(s.seats.map((p) => p.port).join(''));
+    }
+    expect(seen.size).toBeGreaterThan(3);
   });
 });
 
@@ -463,6 +474,47 @@ describe('提案と返事', () => {
     expect([t.hand(0), t.hand(1)]).toEqual(['FH', 'GX']);
     const ev = t.log.find((e) => e.e === 'deal')!;
     expect(ev).toMatchObject({ seat: 0, who: 1, gave: { cards: ['G'] }, got: { cards: ['H'] } });
+  });
+  test('「どれでも」を求められたら、点にならない札から先にあてる', () => {
+    const t = pair();
+    t.deal(1, 'GW');
+    const { hand } = t.s.seats[1]!;
+    const pick = (want: string): string | null => {
+      const x = choose(hand, { cards: [...want] as Terms['want']['cards'], water: 0, food: 0 }, 'H');
+      return x && x.map((id) => KIND_OF[id]).join('');
+    };
+    expect([pick('?'), pick('??'), pick('W?'), pick('?G'), pick('???')]).toEqual(['X', 'XW', 'WX', 'XG', 'XWH']);
+    expect([pick('?????'), pick('B?')]).toEqual([null, null]);
+    // 選んだ札で、そのまま応じられる
+    t.do(0, { c: 'deal', who: 1, terms: t.terms(0, ['F'], ['?W']) });
+    t.do(1, { c: 'agree', who: 0, ver: 1, cards: choose(hand, { cards: ['?', 'W'], water: 0, food: 0 }, 'H')! });
+    expect([t.hand(0), t.hand(1)]).toEqual(['GWX', 'FGH']);
+  });
+  test('使っている無線機は、求められても渡す札に入れない', () => {
+    const t = pair();
+    t.deal(0, 'L');
+    const x = choose(t.s.seats[0]!.hand, { cards: ['?', '?'], water: 0, food: 0 }, null, t.card(0, 'L'));
+    expect(x!.map((id) => KIND_OF[id])).toEqual(['F', 'G']);
+    expect(choose(t.s.seats[0]!.hand, { cards: ['L'], water: 0, food: 0 }, null, t.card(0, 'L'))).toBeNull();
+  });
+  test('島が分かれたら、持ちかけられていた話も終わる', () => {
+    const t = pair();
+    t.do(1, { c: 'pitch', terms: t.terms(1, ['H'], ['F']) });
+    expect(t.s.phase).toMatchObject({ pitches: [{ who: 1 }] });
+    t.do(0, { c: 'take', at: spot('D3') });
+    expect(t.s.phase).toMatchObject({ pitches: [] });
+  });
+  test('断りの文は、読む人から見て「自分」「相手」を使い分ける', () => {
+    const t = pair();
+    t.s.seats[1]!.water = 3;
+    expect(() => t.trade(0, 1, ['', 1])).toThrow('相手の水が3');
+    t.s.seats[0]!.water = 3;
+    t.s.seats[1]!.water = 2;
+    expect(() => t.trade(0, 1, ['F'], ['', 1])).toThrow('自分の水が3');
+    t.s.seats[0]!.water = 1;
+    t.do(0, { c: 'deal', who: 1, terms: t.terms(0, ['F'], ['', 1]) });
+    t.s.seats[1]!.water = 0;
+    expect(() => t.agree(1, 0)).toThrow('自分の水は0');
   });
   test('「どれでも1枚」は、何が渡ったか当人どうしにしか見えない', () => {
     const t = pair();

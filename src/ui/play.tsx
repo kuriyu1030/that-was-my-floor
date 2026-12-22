@@ -2,8 +2,8 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
 import { KIND_OF } from '../rules/cards.ts';
-import type { Tool } from '../rules/cards.ts';
-import { HAND_MAX, dealSeats, craneSeats, radioSeats, toolAlive } from '../rules/can.ts';
+import type { Kind, Tool } from '../rules/cards.ts';
+import { HAND_MAX, craneSeats, dealSeats, hasPort, radioSeats, toolAlive, turnOf } from '../rules/can.ts';
 import { weary } from '../rules/flow.ts';
 import type { Game, Mark, Pop } from '../play/game.ts';
 import { KIND, SAY, SKY_NAME, TOOL } from '../play/words.ts';
@@ -91,11 +91,15 @@ function PopUp({ g, pop }: { g: Game; pop: Pop }) {
 
 // ---------------------------------------------------------------- 上の帯
 
+/** 今日の先手の印。午前の順と、嵐に当たる順の目安になる */
+const First = () => <em class="first" aria-hidden="true">先</em>;
+
 function Days({ g, onMenu, onLog }: { g: Game; onMenu: () => void; onLog: () => void }) {
   const v = g.disp;
   const r = v.rule;
   const p = v.phase;
-  const when = p.t === 'turn' ? (p.half ? '午後' : '午前') : p.t === 'dusk' ? '夕方' : p.t === 'night' ? '嵐' : p.t === 'over' ? '帰る日' : '朝';
+  const turn = turnOf(v);
+  const when = turn ? (turn.half ? '午後' : '午前') : p.t === 'dusk' || (p.t === 'trim' && p.next === 'meal') ? '夕方' : p.t === 'night' ? '嵐' : p.t === 'over' ? '帰る日' : '朝';
   const mark = (d: number): string | null => (d === r.days ? 'flag' : d === r.mail ? 'mail' : null);
   return (
     <header class="days">
@@ -122,7 +126,7 @@ function Mate({ g, i, onClick }: { g: Game; i: number; onClick: () => void }) {
   const face = p.tired >= 2 ? 3 : 0;
   return (
     <button type="button" class={`mate s${i} ${now ? 'now' : ''} ${who.on ? '' : 'away'}`} onClick={onClick}
-      aria-label={`${g.name(i)}。水${p.water}、食料${p.food}、手札${p.hand.length}枚${p.tired ? `、疲れ${p.tired}` : ''}${now ? '。いまの番' : ''}${who.on ? '' : '。席を外しています'}`}>
+      aria-label={`${g.name(i)}。水${p.water}、食料${p.food}、手札${p.hand.length}枚${p.tired ? `、疲れ${p.tired}` : ''}${g.disp.first === i ? '、今日の先手' : ''}${now ? '。いまの番' : ''}${who.on ? '' : '。席を外しています'}`}>
       <span class="face"><Head who={who.who} face={face} /><Flag i={i} /></span>
       <span class="info">
         <b>{who.name}</b>
@@ -134,6 +138,7 @@ function Mate({ g, i, onClick }: { g: Game; i: number; onClick: () => void }) {
         </span>
       </span>
       <span class="badges">
+        {g.disp.first === i && <First />}
         {p.snare >= 0 && <Icon n="net" size={15} />}
         {p.mail >= 0 && <Icon n="mail" size={15} />}
         {p.booked === 'yes' && <Icon n="check" size={15} />}
@@ -181,15 +186,17 @@ function hint(g: Game): string {
   if (m.m === 'take') return '取る箱を選びます。';
   if (m.m === 'float') return m.cells.length ? 'よければ下のボタンで決めます。' : '浮かべる場所を1つか2つ選びます。';
   if (m.m === 'harpoon') return '銛で取る床を選びます。';
-  if (m.m === 'aim') return m.how === 'use' ? `${KIND[KIND_OF[m.id]!].name}を使う相手を盤で選びます。` : '置く場所を選びます。';
+  if (m.m === 'aim') return m.how === 'use' ? AIM[KIND_OF[m.id]!] ?? '使う先を盤で選びます。' : '置く場所を選びます。';
   if (t.net && t.step < 2) return '網がからまって、この番は歩けません。';
-  if (v.day === v.rule.days && t.half === 1) return g.home() ? 'SOSとつながっています。このまま終えれば帰れます。' : 'SOSとつながっていません。このままでは帰れません。';
+  if (v.day === v.rule.days && t.half === 1) return !g.home() ? 'SOSとつながっていません。このままでは帰れません。' : g.worn() ? 'つながっていますが、このままだと夕食のあと疲れが2つになり、船に乗れません。' : 'SOSとつながっています。このまま終えれば帰れます。';
   if (v.day === v.rule.mail && t.half === 1 && t.step >= 2) return g.home() ? 'つながっているので、番の終わりに札を1枚預けられます。' : 'SOSとつながれば、札を1枚預けられます。';
   if (t.step === 0) return '床を押して歩くか、行動を1つ選びます。';
-  if (t.step === 1) return '行動を1つ選びます。歩き直してもかまいません。';
+  if (t.step === 1) return t.dealt.length || t.net ? '行動を1つ選びます。' : '行動を1つ選びます。歩き直してもかまいません。';
   if (t.step === 2) return '手札を1枚使えます。使わずに終えてもかまいません。';
-  return 'この番は、ここまでです。';
+  return g.why('deal') ? 'この番は、ここまでです。' : 'あとは、取引だけできます。';
 }
+/** 札を使う先を選ぶときの案内 */
+const AIM: Partial<Record<Kind, string>> = { X: '小型砲で壊す床を選びます。', A: '網を投げる相手を選びます。', B: '渡し舟で渡る先を選びます。', H: '引き寄せる箱を選びます。' };
 
 function Steps({ step, net }: { step: number; net: boolean }) {
   return (
@@ -286,6 +293,7 @@ function Tray({ g, ask }: { g: Game; ask: (what: 'deal' | 'say' | 'tool' | 'wish
         <button type="button" class="meface" aria-label="ひとこと言う" disabled={!!L} onClick={() => ask('say')}><Head who={g.host.players[me]!.who} face={d.tired >= 2 ? 3 : 0} size={40} /><Flag i={me} />{!L && <Icon n="bubble" size={15} class="tip" />}</button>
         <Pips n={d.water} icon="water" name="水" />
         <Pips n={d.food} icon="food" name="食料" />
+        {!L && g.disp.first === me && <><First /><span class="sr">今日の先手</span></>}
         {d.tired > 0 && <span class="tired" aria-label={`疲れ${d.tired}`}><Icon n="tired" size={18} />{d.tired}</span>}
         {net && net.until > 0 && <Left net={net} mine={g.asked()} />}
         {t ? <Steps step={t.step} net={stuck} /> : <span class="gap" />}
@@ -307,6 +315,13 @@ function Tray({ g, ask }: { g: Game; ask: (what: 'deal' | 'say' | 'tool' | 'wish
 }
 
 // ---------------------------------------------------------------- 手前に出る紙
+
+/** 手札や道具を先に使うと、歩くことも行動もできなくなる。使う前に知らせる */
+function Late({ g }: { g: Game }) {
+  const t = g.mine();
+  if (!t || t.step > 1 || g.host.lock) return null;
+  return <p class="late">先に使うと、この番はもう{t.step || t.net ? '行動できません。' : '歩けず、行動もできません。'}</p>;
+}
 
 function CardSheet({ g, id }: { g: Game; id: number }) {
   const k = KIND_OF[id]!;
@@ -332,6 +347,7 @@ function CardSheet({ g, id }: { g: Game; id: number }) {
           <Btn icon="scrap" off={scrap} onClick={say(scrap, () => g.set({ m: 'aim', id, how: 'scrap', cells: [] }))}>箱2つにばらす</Btn>
         </div>
         {(use || lay) && g.mine() && !g.host.lock && <p class="dim">{lay ?? use}</p>}
+        {(!use || !lay || !scrap) && <Late g={g} />}
       </div>
     </Paper>
   );
@@ -379,6 +395,7 @@ function ToolSheet({ g, close }: { g: Game; close: () => void }) {
           {mates.length ? mates.map((i) => <Btn key={i} tone="shu" onClick={() => { close(); void g.act({ c: 'crane', who: i }); }}>{g.name(i)}を誘う</Btn>) : <Btn tone="shu" off={why} onClick={go}>{t === 'dive' ? '潜る' : t === 'harpoon' ? '構える' : '誘う'}</Btn>}
         </div>
         {why && turn && !g.self.toolUsed && <p class="dim">{why}</p>}
+        {!why && <Late g={g} />}
       </div>
     </Paper>
   );
@@ -433,6 +450,8 @@ function Person({ g, i, close }: { g: Game; i: number; close: () => void }) {
   const t = g.mine();
   const can = t && !t.sub && dealSeats(g.view, g.host.me).includes(i) && !weary(t, i);
   const pitch = g.pitchTo() === i;
+  const ph = g.view.phase;
+  const live = ph.t !== 'tools' && ph.t !== 'over' && toolAlive(g.view, ph.t === 'dawn' ? 0 : turnOf(g.view)?.half ?? 1);
   return (
     <Paper onClose={close} class="person">
       <div class="offer">
@@ -440,7 +459,7 @@ function Person({ g, i, close }: { g: Game; i: number; close: () => void }) {
         <div>
           <h2><Flag i={i} />{who.name}</h2>
           <p>水{p.water}　食料{p.food}　疲れ{p.tired}</p>
-          <p class="dim">{p.tool ? `道具 ${i === g.host.me ? TOOL[p.tool].name : p.toolUsed ? '使った' : '持っている'}` : p.toolUsed ? '道具は使った' : toolAlive(g.view, 0) ? '道具を1つ持っている' : ''}</p>
+          <p class="dim">{p.toolUsed ? `${p.tool ? TOOL[p.tool].name : '道具'}は使った` : !live ? '' : p.tool ? `${TOOL[p.tool].name}を持っている` : '道具を1つ持っている'}</p>
           {p.mail >= 0 && <p class="dim">船に札を1枚預けた</p>}
         </div>
       </div>
@@ -473,9 +492,9 @@ function Banner({ g }: { g: Game }) {
     const sub = b.day === r.days ? '帰る日。海が荒れて、箱は浮かべられない。' : b.day === r.mail ? '午後、船が荷を1つ預かってくれる。' : b.day === r.days - 1 ? '今夜は大嵐になる。' : '';
     return <div class="ban day" role="status"><b>{b.day}</b><span>日目</span>{sub && <p>{sub}</p>}</div>;
   }
-  if (b.t === 'sky') return <div class="ban sky" role="status"><SkyPic w={b.sky} /><div><span class="who">{b.seats.map((i) => <Head key={i} who={g.host.players[i]!.who} size={30} />)}</span><b>{SKY_NAME[b.sky].name}</b><p>{SKY_NAME[b.sky].use}</p></div></div>;
+  if (b.t === 'sky') return <div class="ban sky" role="status"><SkyPic w={b.sky} /><div><span class="who">{b.seats.map((i) => <Head key={i} who={g.host.players[i]!.who} size={30} />)}</span><b>{SKY_NAME[b.sky].name}</b><p>{b.sky === 'wreck' && !hasPort(g.disp, g.disp.seats[b.seats[0]!]!.at) ? 'この島には港がないので、何も流れ着きません。' : SKY_NAME[b.sky].use}</p></div></div>;
   if (b.t === 'dusk') return <div class="ban plain" role="status"><b>夕方</b><p>水と食料を1つずつ使う。</p></div>;
-  if (b.t === 'die') return <div class="ban storm" role="status">{b.n > 0 && <Die n={face} />}<div><b>{b.n ? '嵐' : '大嵐'}</b><p class="who">{b.seats.map((i) => <Head key={i} who={g.host.players[i]!.who} face={2} size={36} />)}</p><p>{b.n ? `${b.seats.length}人の島から、床が1つ流される。` : '全員の島から、床が1つ流される。'}</p></div></div>;
+  if (b.t === 'die') return <div class="ban storm" role="status">{b.n > 0 && <Die n={face} />}<div><b>{b.n ? '嵐' : '大嵐'}</b><p class="who">{b.seats.map((i) => <Head key={i} who={g.host.players[i]!.who} face={2} size={36} />)}</p><p>{!b.n ? '全員の島から、床が1つずつ流される。' : b.seats.length > 1 ? `この${b.seats.length}人の島から、床が1つずつ流される。` : 'この人の島から、床が1つ流される。'}</p></div></div>;
   return <div class="ban plain" role="status"><b>迎えの船</b></div>;
 }
 
@@ -538,7 +557,7 @@ export function Play({ g, onMenu, onOver }: { g: Game; onMenu: () => void; onOve
         </>
       )}
       <Banner g={g} />
-      {g.toast && <div class="toast" role="status" key={g.toast.key}>{g.toast.icon && <Icon n={g.toast.icon} size={20} />}{g.toast.text}</div>}
+      {g.toast && !(g.over && !g.busy) && <div class="toast" role="status" key={g.toast.key}>{g.toast.icon && <Icon n={g.toast.icon} size={20} />}{g.toast.text}</div>}
       <Tray g={g} ask={setOpen} />
       <Prompts g={g} />
       {typeof open === 'number' && <Person g={g} i={open} close={() => setOpen(null)} />}

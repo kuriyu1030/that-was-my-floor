@@ -25,6 +25,20 @@ function prizes(g: Game): { text: string; who: number }[] {
   return list.flatMap(([i, f]) => (i === null || seen.has(i) ? [] : (seen.add(i), [{ who: i, text: f(i) }])));
 }
 
+/** 点が同じ人がいるのに勝ちが決まった、その決め手 */
+function decider(g: Game): string {
+  const p = g.view.phase;
+  if (p.t !== 'over' || !p.result.winners.length) return '';
+  const { lines, winners } = p.result;
+  const top = lines[winners[0]!]!;
+  const level = lines.filter((l) => l.saved && l.total === top.total);
+  if (level.length === winners.length) return '';
+  const who = winners.map((i) => g.name(i)).join('と');
+  const fresh = level.filter((l) => l.tired === top.tired);
+  const why = fresh.length === level.length ? '水と食料が多く残った' : fresh.length > winners.length ? '疲れが少なく、水と食料も多い' : '疲れの少ない';
+  return `点は同じ。${why}${who}の勝ち。`;
+}
+
 export function ResultSheet({ g, foot }: { g: Game; foot: ComponentChildren }) {
   const p = g.view.phase;
   if (p.t !== 'over') return null;
@@ -37,6 +51,7 @@ export function ResultSheet({ g, foot }: { g: Game; foot: ComponentChildren }) {
   return (
     <Paper title={head} wide class="result" foot={foot}>
       {drill && <p class="after">これで、だいたい全部です。あとは、道具と取引と、恨みを買う間合いだけ。細かいことは「遊び方」に載っています。</p>}
+      {decider(g) && <p class="after">{decider(g)}</p>}
       <ol class="ranks">
         {order.map((l) => {
           const s = g.view.seats[l.seat]!;
@@ -45,13 +60,13 @@ export function ResultSheet({ g, foot }: { g: Game; foot: ComponentChildren }) {
             <li key={l.seat} class={`${l.saved ? '' : 'lost'} ${winners.includes(l.seat) ? 'win' : ''}`}>
               <Head who={who.who} face={winners.includes(l.seat) ? 1 : l.saved ? 0 : 3} size={58} />
               <div class="what">
-                <b><Flag i={l.seat} />{who.name}{l.seat === me && <small>あなた</small>}{winners.includes(l.seat) && <Icon n="crown" size={22} class="crown" />}</b>
+                <b><Flag i={l.seat} /><span>{who.name}</span>{l.seat === me && <small>あなた</small>}{winners.includes(l.seat) && <Icon n="crown" size={22} class="crown" />}</b>
                 <div class="loot">
                   {s.mail >= 0 && <span class="sent"><Card k={KIND_OF[s.mail]!} small wish={KIND_OF[s.mail] === s.wish} /><small>船便 ×2</small></span>}
                   {s.hand.map((id) => <Card key={id} k={id >= 0 ? KIND_OF[id]! : null} small wish={id >= 0 && KIND_OF[id] === s.wish} />)}
                   {!s.hand.length && s.mail < 0 && <small class="dim">手ぶら</small>}
                 </div>
-                <small class="dim">{[l.mail ? `船便${l.mail}` : '', l.hand ? `手札${l.hand}` : '', l.tired ? `疲れ${l.tired}` : ''].filter(Boolean).join('、') || (l.saved ? '身ひとつで帰った' : '')}</small>
+                <small class="dim">{!l.saved ? (s.booked === 'yes' ? '疲れがたまって、船に乗れなかった' : 'SOSまで、床がつながっていなかった') : [l.mail ? `船便${l.mail}` : '', l.hand ? `手札${l.hand}` : '', l.tired ? `疲れ${l.tired}` : ''].filter(Boolean).join('、') || (s.hand.length || s.mail >= 0 ? '点になる札はなかった' : '身ひとつで帰った')}</small>
               </div>
               <strong>{l.saved ? <>{l.total}<small>点</small></> : <small class="no">乗れず</small>}</strong>
             </li>

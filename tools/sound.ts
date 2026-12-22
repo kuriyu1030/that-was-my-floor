@@ -3,7 +3,7 @@
 //   node tools/sound.ts title day  一部だけ（効果音は things）
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { SR, level, sec, wav } from './snd/synth.ts';
+import { SR, sec, wav } from './snd/synth.ts';
 import type { Buf } from './snd/synth.ts';
 import { THINGS, thing } from './snd/things.ts';
 import { TUNES } from './snd/tunes.ts';
@@ -68,4 +68,3 @@ else {
   const loops = Object.assign({}, ...Object.keys(TUNES).filter((n) => existsSync(`${TMP}/${n}.json`)).map((n) => JSON.parse(readFileSync(`${TMP}/${n}.json`, 'utf8')) as object)) as object;
   writeFileSync('src/audio/loops.json', `${JSON.stringify({ pad: PAD, at: loops })}\n`);
 }
-export { level };

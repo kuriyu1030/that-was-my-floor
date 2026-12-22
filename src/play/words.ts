@@ -9,7 +9,7 @@ export const KIND: Record<Kind, { name: string; use: string; do?: string }> = {
   R: { name: '雨水タンク', use: '床に置いておくと、夕方、上かとなりにいる人の水が1つ増えます。' },
   N: { name: '漁網', use: '床に置いておくと、夕方、上かとなりにいる人の食料が1つ増えます。' },
   T: { name: '引き揚げ機', use: '床に置いておくと、偶数日の夕方、上かとなりにいる人が札を1枚もらえます。' },
-  G: { name: '金塊', use: '持って帰れば3点。使い道は、ほかにありません。' },
+  G: { name: '金塊', use: '持って帰れば3点。使うことはできません。' },
   X: { name: '小型砲', use: '4マス以内の、だれも乗っていない床を1つ壊します。', do: '撃つ' },
   A: { name: '投げ網', use: '3マス以内の人に投げます。その人は次の番、歩けません。', do: '投げる' },
   B: { name: '渡し舟', use: '3マス以内の床へ、海をこえて渡ります。', do: '渡る' },
@@ -22,14 +22,13 @@ export const TOOL: Record<Tool, { name: string; use: string; when: string }> = {
   harpoon: { name: '回収銛', use: '3マス以内の床を1つ、離れたまま取ります。', when: 'ほかの人がいる島の床に届くとき' },
 };
 export const SKY_NAME: Record<Weather, { name: string; use: string }> = {
-  rain: { name: '天の恵み', use: 'みんなの水が1つ増えます。' },
-  shoal: { name: '魚群', use: 'みんなの食料が1つ増えます。' },
+  rain: { name: '天の恵み', use: '島のみんなの水が1つ増えます。' },
+  shoal: { name: '魚群', use: '島のみんなの食料が1つ増えます。' },
   wreck: { name: '難破船', use: '箱が2つ流れ着きます。' },
   fog: { name: '濃霧', use: '今朝は何も流れ着きません。' },
-  trader: { name: '漂流商人', use: '手札を1枚、別の札と替えてくれます。' },
+  trader: { name: '漂流商人', use: '手札を1枚、中身の分からない札と替えてくれます。' },
   clear: { name: '透き通る海', use: '伏せた箱を1つ、自分だけのぞけます。' },
 };
-export const FLAG = ['十字', '丸', '横一文字', 'ひし形'] as const;
 
 /** 手番でなくても言えること */
 export const SAY = ['それ、床なんだけど。', 'ありがとう。', 'ごめん。', 'ちょっと待って。', 'いい話がある。', '助けて。', '見逃して。', '……。'] as const;
@@ -53,14 +52,14 @@ export function tell(ev: Ev, name: (i: number) => string, me: number): string | 
   switch (ev.e) {
     case 'day': return `${ev.day}日目の朝。`;
     case 'sky': return `${ev.seats.map(n).join('、')}の島は${SKY_NAME[ev.sky].name}。`;
-    case 'gain': return `${n(ev.seat)}の${[ev.water ? `水が${ev.water}` : '', ev.food ? `食料が${ev.food}` : ''].filter(Boolean).join('、')}増えた。`;
-    case 'trader': return ev.lost ? `${n(ev.seat)}は${KIND[ev.lost].name}を手放した${ev.got ? `。代わりは${KIND[ev.got].name}` : ''}。` : null;
+    case 'gain': return !ev.water && !ev.food ? null : `${n(ev.seat)}の${[ev.water ? `水が${ev.water}` : '', ev.food ? `食料が${ev.food}` : ''].filter(Boolean).join('、')}増えた。`;
+    case 'trader': return ev.lost ? `${n(ev.seat)}が漂流商人に${KIND[ev.lost].name}を渡した${ev.got ? `。代わりは${KIND[ev.got].name}` : ''}。` : null;
     case 'peek': return ev.at === null ? null : `${n(ev.seat)}が箱を1つのぞいた${ev.kind ? `。中身は${KIND[ev.kind].name}` : ''}。`;
     case 'drift': return `${n(ev.seat)}の島に箱が流れ着いた。`;
-    case 'nodrift': return ev.why === 'fog' ? null : `${ev.seats.map(n).join('、')}の島には何も流れ着かなかった。`;
+    case 'nodrift': return ev.why === 'fog' ? null : ev.why === 'port' ? `${ev.seats.map(n).join('、')}の島には港がなく、何も流れ着かなかった。` : `${ev.seats.map(n).join('、')}の島には、もう箱の流れ着く場所がない。`;
     case 'take': return `${n(ev.seat)}が${ev.up && ev.kind ? KIND[ev.kind].name : '伏せた箱'}を取った${!ev.up && ev.kind ? `。中身は${KIND[ev.kind].name}` : ''}。`;
     case 'float': return `${n(ev.seat)}が箱を${ev.at.length}つ浮かべた。`;
-    case 'rest': return `${n(ev.seat)}は何もしなかった。`;
+    case 'rest': return `${n(ev.seat)}は行動を見送った。`;
     case 'use': {
       const w = KIND[ev.kind].name;
       if (ev.kind === 'X') return `${n(ev.seat)}が小型砲で${ev.hit ? KIND[ev.hit].name : '箱'}の床を壊した。`;
@@ -82,14 +81,14 @@ export function tell(ev: Ev, name: (i: number) => string, me: number): string | 
     case 'pitch': return `${n(ev.seat)}が${n(ev.who)}に話を持ちかけた。`;
     case 'deal': return `取引成立。${n(ev.seat)}から${things(ev.gave)}、${n(ev.who)}から${things(ev.got)}。`;
     case 'mail': return ev.kind ? `${n(ev.seat)}は${KIND[ev.kind].name}を船に預けた。` : `${n(ev.seat)}は何も預けなかった。`;
-    case 'nomail': return `${n(ev.seat)}は船に届かなかった。`;
+    case 'nomail': return `${n(ev.seat)}はSOSとつながっていないので、船に預けられなかった。`;
     case 'book': return ev.ok ? `${n(ev.seat)}は帰りの船を予約した。` : `${n(ev.seat)}はSOSとつながっていない。帰れない。`;
     case 'trim': return `${n(ev.seat)}が${ev.kinds.map((k) => KIND[k].name).join('、')}を捨てた。`;
     case 'work': return `${n(ev.seat)}が${KIND[ev.plant].name}を使った${ev.kind ? `。${KIND[ev.kind].name}が揚がった` : ''}。`;
-    case 'meal': return ev.lack ? `${n(ev.seat)}は${ev.lack > 1 ? '水も食料も' : '水か食料が'}足りず、疲れた。` : null;
+    case 'meal': return ev.lack ? `${n(ev.seat)}は${ev.lack > 1 ? '水も食料も' : ev.dry ? '水が' : '食料が'}足りず、疲れた。` : null;
     case 'heal': return `${n(ev.seat)}の疲れが1つとれた。`;
     case 'die': return ev.n ? `嵐。サイコロは${ev.n}。${ev.seats.map(n).join('、')}の島が壊れる。` : '最後の夜は大嵐。全員の島が壊れる。';
-    case 'storm': return `${n(ev.seat)}の島の${ev.up ? KIND[ev.kind].name : '箱'}が流された。`;
+    case 'storm': return `${n(ev.seat)}の島の${ev.up ? KIND[ev.kind].name : '箱'}が流された。${ev.up ? '' : `中身は${KIND[ev.kind].name}。`}`;
     case 'calm': return `${n(ev.seat)}の島には、もう流される箱がない。`;
     case 'split': return '島が分かれた。';
     case 'join': return '島がつながった。';
@@ -98,16 +97,18 @@ export function tell(ev: Ev, name: (i: number) => string, me: number): string | 
   }
 }
 
-/** ルールの早見。画面とあそびかたの両方で使う */
+/** ルールの早見 */
 export const guide = (r: Rule): { head: string; text: string }[] => [
-  { head: '帰る', text: `${r.days}日目の午後、自分の番が終わったときに、SOSまで床がつながっていれば帰れます。夕食のあとの疲れが2つ以上だと、船に乗れません。` },
-  { head: '点', text: `金塊は3点。最初に受け取る「頼まれ物」も、自分にだけ3点。ほかの札は${r.junk || 0}点。${r.mail}日目の午後にSOSとつながっていれば、1枚だけ先に船に預けられて、点が倍になります。疲れは1つにつき2点引かれます。` },
-  { head: '番', text: '歩く、行動、手札の順に1つずつ。どれも飛ばせます。取引は番のあいだ、いつでもできます。' },
-  { head: '歩く', text: '2マスまで。床の上だけ。ななめには進めません。' },
+  { head: '帰る', text: `${r.days}日目の午後、自分の番が終わったときに、SOSまで床がつながっていれば船に乗れます。ただし、夕食のあとの疲れが2つ以上だと乗れません。帰れた人の中で、点がいちばん高い人の勝ちです。` },
+  { head: '点', text: `金塊は1枚3点。「頼まれ物」は、自分だけが知っている札の種類で、これも1枚3点。ほかの札は${r.junk || 0}点です。疲れは1つにつき2点引かれます。同じ点なら、疲れの少ない人、次に、残った水と食料の多い人の勝ち。` },
+  { head: '船便', text: `${r.mail}日目の午後、自分の番が終わったときにSOSとつながっていれば、札を1枚だけ先に船へ預けられます。その札の点は倍です。` },
+  { head: '番', text: '1日に2回。午前は「先」の印の人から順に、午後は逆の順に回ります。印は毎日、次の人へ移ります。歩く、行動、手札の順に1つずつ。飛ばせますが、前には戻れません。' },
+  { head: '歩く', text: '2マスまで。床の上だけ。斜めには進めません。' },
   { head: '行動', text: `となりの箱を取る。箱を2つまで浮かべる。水か食料を${r.gather}つ増やす。どれか1つ。港とSOSと、人が乗っている床は取れません。` },
-  { head: '手札', text: '1枚を、使うか、となりの海に床として置くか、箱2つにばらして浮かべます。代わりに道具を使ってもかまいません。手札は5枚まで。' },
-  { head: '朝', text: '島ごとに天気が決まり、港のある島には箱が流れ着きます。' },
-  { head: '夕方', text: '水と食料を1つずつ使います。足りないと、その分だけ疲れます。食後に両方余っていれば、1つずつ使って疲れを1つとれます。' },
-  { head: '嵐', text: `夜にサイコロを振ります。1と2なら1人、3と4なら2人、5と6なら3人の島から床が1つ流されます。どれを流すかは、その人が選びます。${r.gale ? `${r.days - 1}日目の夜は大嵐で、全員です。` : ''}` },
+  { head: '手札', text: '1枚を、使うか、となりの海に床として置くか、箱2つにばらして浮かべます。代わりに道具を使ってもかまいません。番の終わりに、5枚をこえた分は捨てます。' },
+  { head: '取引', text: '自分の番に、同じ島の人と。番の始めと、歩く、行動、手札が1つ済むたびに、同じ人とは1回ずつです。3回断られたら、その番はもう聞いてもらえません。' },
+  { head: '朝', text: '人のいる島ごとに天気が決まり、その島に港があれば、箱が流れ着きます。' },
+  { head: '夕方', text: '上かとなりにある雨水タンク、漁網、引き揚げ機を、どれか1つだけ使えます。そのあと食事で、水と食料が1つずつ減ります。足りないと、その分だけ疲れます。食後に両方余っていれば、1つずつ使って疲れを1つとれます。' },
+  { head: '嵐', text: `夜にサイコロを振ります。1と2なら1人、3と4なら2人、5と6なら3人まで。「先」の人から順に当たり、自分の島の床を1つずつ流されます。どれを流すかは、本人が選びます。${r.gale ? `${r.days - 1}日目の夜は大嵐で、全員です。` : ''}` },
   { head: '最後の日', text: r.floatLast ? '何も変わりません。' : '海が荒れて、箱を浮かべられません。橋は手札で架けます。' },
 ];

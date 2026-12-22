@@ -1,5 +1,5 @@
 // 曲。どれも「ソレ、ミミファミレシド」の節をもとにしている
-import { Tape, bass, block, brass, hz, knock, make, marimba, midi, noise, biquad, reed, ring, rnd, shaker, slap, thump, uke, reseed, shape } from './synth.ts';
+import { Tape, bass, block, brass, knock, make, marimba, midi, noise, biquad, reed, ring, rnd, shaker, slap, thump, uke, reseed, shape } from './synth.ts';
 import type { Buf } from './synth.ts';
 
 export interface Tune { ch: [Buf, Buf]; loop: number }
@@ -279,4 +279,3 @@ G4 1, D5 3, - 4 | Eb5 1, Eb5 1, F5 1, Eb5 1, G5 1, F5 1, Eb5 2 | Ab5 2, G5 1, F5
     return { ch: t.done(0.06, 0.6), loop: S };
   },
 };
-export { hz };

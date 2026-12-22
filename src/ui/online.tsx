@@ -11,7 +11,7 @@ import { renew } from './install.tsx';
 import { Btn, Flag, Head, Icon, Paper } from './parts.tsx';
 import { prefs, setPrefs } from './prefs.ts';
 import { qr } from './qr.ts';
-import { WhoPick } from './setup.tsx';
+import { WhoPick, span } from './setup.tsx';
 
 /** 名前と姿を決めて、部屋を作るか、入る */
 export function Enter({ code: first, onClose, onJoin }: { code: string; onClose: () => void; onJoin: (code: string) => void }) {
@@ -101,6 +101,7 @@ export function Lobby({ net, onLeave, onBook }: { net: Net; onLeave: () => void;
     } catch { setNote(url); }
   };
   const mine = r.me >= 0 ? r.seats[r.me] : undefined;
+  const folk = Math.max(2, r.seats.filter((x) => !x.cpu).length);
   const foot = boss ? <Btn tone="shu" off={n < 2} onClick={() => (n < 2 ? setNote('2人から遊べます。CPUを足してもかまいません。') : net.up({ t: 'go' }))}>{n < 2 ? 'だれかを待っています' : `${n}人で漂流する`}</Btn>
     : mine ? <p class="waiting">{r.seats[r.host]?.name ?? '部屋の主'}が始めるのを待っています。</p>
       : n < SEATS ? <Btn tone="shu" onClick={() => net.sit()}>席に着く</Btn> : <p class="waiting">席がいっぱいです。始まったら、見物できます。</p>;
@@ -115,10 +116,10 @@ export function Lobby({ net, onLeave, onBook }: { net: Net; onLeave: () => void;
       <ul class="chairs">
         {r.seats.map((s, i) => (
           <li key={`${s.who}`} class={s.on ? '' : 'away'}>
-            <Head who={s.who} size={60} />
+            <span class="face"><Head who={s.who} size={54} /><Flag i={i} /></span>
             <div>
-              <b><Flag i={i} />{s.name}</b>
-              <small>{!s.on ? '席を外しています' : s.cpu ? 'CPU' : i === r.host ? '部屋の主' : i === r.me ? 'あなた' : ''}</small>
+              <small>{!s.on ? '離席中' : s.cpu ? 'CPU' : i === r.host ? '部屋の主' : i === r.me ? 'あなた' : ''}</small>
+              <b class={[...s.name].length > 4 ? 'long' : ''}>{s.name}</b>
               {i === r.me && <button type="button" class="reface" aria-expanded={face} onClick={() => { snd('tap'); setFace(!face); }}>{face ? '決まり' : '姿を替える'}</button>}
             </div>
             {boss && i !== r.me && <button type="button" class="out" aria-label={`${s.name}を外す`} onClick={() => { snd('tap'); net.up(s.cpu ? { t: 'cpu', on: false, seat: i, who: s.who } : { t: 'kick', seat: i, who: s.who }); }}><Icon n="close" size={16} /></button>}
@@ -133,8 +134,8 @@ export function Lobby({ net, onLeave, onBook }: { net: Net; onLeave: () => void;
       <div class="rules">
         <h3>迎えが来るまで</h3>
         {boss ? (
-          <div class="seg" role="radiogroup" aria-label="日数">{([['six', '6日', 'ふつう'], ['ten', '10日', 'じっくり']] as const).map(([k, a, b]) => <button type="button" key={k} role="radio" aria-checked={r.rule === k} class={r.rule === k ? 'on' : ''} onClick={() => { snd('tap'); net.up({ t: 'set', rule: k }); }}>{a}<small>{b}</small></button>)}</div>
-        ) : <p class="set">{r.rule === 'ten' ? '10日' : '6日'}</p>}
+          <div class="seg" role="radiogroup" aria-label="日数">{([['six', '6日', span(6, folk)], ['ten', '10日', span(10, folk)]] as const).map(([k, a, b]) => <button type="button" key={k} role="radio" aria-checked={r.rule === k} class={r.rule === k ? 'on' : ''} onClick={() => { snd('tap'); net.up({ t: 'set', rule: k }); }}>{a}<small>{b}</small></button>)}</div>
+        ) : <p class="set">{r.rule === 'ten' ? `10日。${span(10, folk)}。` : `6日。${span(6, folk)}。`}</p>}
         <h3>1手に考える時間</h3>
         {boss ? (
           <div class="seg" role="radiogroup" aria-label="考える時間">{LIMITS.map((x) => <button type="button" key={x} role="radio" aria-checked={r.limit === x} class={r.limit === x ? 'on' : ''} onClick={() => { snd('tap'); net.up({ t: 'set', limit: x }); }}>{x ? `${x}秒` : '決めない'}</button>)}</div>

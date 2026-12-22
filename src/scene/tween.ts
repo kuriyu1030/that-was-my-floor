@@ -3,10 +3,8 @@
 export type Ease = (t: number) => number;
 export const lin: Ease = (t) => t;
 export const out: Ease = (t) => 1 - (1 - t) ** 3;
-export const inn: Ease = (t) => t * t * t;
 export const both: Ease = (t) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
 export const back: Ease = (t) => 1 + 2.7 * (t - 1) ** 3 + 1.7 * (t - 1) ** 2;
-export const bounce: Ease = (t) => (t < 0.55 ? (t / 0.55) ** 2 : t < 0.82 ? 1 - 0.16 * (1 - ((t - 0.685) / 0.135) ** 2) : 1 - 0.04 * (1 - ((t - 0.91) / 0.09) ** 2));
 
 interface Run { ms: number; at: number; f: (v: number) => void; ease: Ease; done: () => void }
 
@@ -17,6 +15,9 @@ export class Tweens {
   /** true の間は、動きを省いてすぐ終わらせる */
   rush = false;
 
+  get active(): boolean {
+    return this.runs.length > 0;
+  }
   go(ms: number, f: (v: number) => void, ease: Ease = out): Promise<void> {
     if (this.rush || ms <= 0) {
       f(1);

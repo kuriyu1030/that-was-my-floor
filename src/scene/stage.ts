@@ -91,7 +91,11 @@ export class Stage {
   private ripAt = 0;
   private rips: { x: number; y: number; age: number }[] = [];
   private last = 0;
-  private slow = 0;
+  private beats: number[] = [];
+  private span = 0;
+  /** これより遅いコマが続いたら、重いとみなす（ミリ秒） */
+  private limit = 27;
+  private trial: { from: number; mid: number; n: number } | null = null;
   private raf = 0;
   private dead = false;
   time = 0;
@@ -111,15 +115,26 @@ export class Stage {
     this.resize();
     const loop = (now: number): void => {
       this.raf = requestAnimationFrame(loop);
-      const dt = Math.min(60, now - (this.last || now));
+      // 波のほかに動くものがない間は、描く回数を半分にして電池を持たせる。120Hzの画面でも60回まで
+      const rest = this.resting(now);
+      const gap = now - (this.last || now - 17);
+      if (gap < (rest ? 29 : 10)) return;
       this.last = now;
-      this.pace(dt);
-      this.tick(dt);
+      if (!rest) this.pace(gap);
+      // 休みのはずなのに遅いときは、しばらく続けて描いて、本当に重いのかを量る
+      else if (gap > 60) this.touched = now;
+      this.tick(Math.min(60, gap));
     };
     this.raf = requestAnimationFrame(loop);
   }
   stop(): void {
     cancelAnimationFrame(this.raf);
+  }
+  private touched = 0;
+  private resting(now: number): boolean {
+    const { aim: a, cam: c } = this;
+    return !this.tw.active && !this.bits.length && this.rain < 0.05 && c.shake < 0.3 && now - this.touched > 500
+      && (Math.abs(a.x - c.x) + Math.abs(a.y - c.y)) * c.z < 0.4 && Math.abs(a.z - c.z) < 0.002;
   }
 
   private setup(): void {
@@ -142,14 +157,34 @@ export class Stage {
     }).catch(() => this.asked.delete(name));
   }
 
-  /** 重い端末では、細かさを下げる */
-  private pace(dt: number): void {
-    this.slow = this.slow * 0.97 + (dt > 27 ? 1 : 0) * 0.03;
-    if (this.slow > 0.62 && this.maxDpr > 1.1 && this.time > 4) {
-      this.maxDpr = Math.max(1, this.maxDpr - 0.5);
-      this.slow = 0;
+  /**
+   * 重い端末では、細かさを下げる。2段下げても速くならなければ、省電力などで回数のほうが
+   * 抑えられているので、元の細かさに戻して、その速さをふつうとみなす。
+   */
+  private pace(gap: number): void {
+    if (this.time < 3) return;
+    this.beats.push(gap);
+    this.span += gap;
+    if (this.beats.length < 40 && (this.beats.length < 4 || this.span < 1200)) return;
+    const mid = this.beats.sort((a, b) => a - b)[this.beats.length >> 1]!;
+    this.beats = [];
+    this.span = 0;
+    if (mid <= this.limit) { this.trial = null; return; }
+    const t = this.trial;
+    const lower = [2, 1.5, 1, 0.75, 0.5].find((x) => x < this.dpr - 0.01);
+    if (t && mid < t.mid * 0.8) this.trial = null;
+    else if (t && (t.n > 1 || !lower)) {
+      this.maxDpr = t.from;
+      this.limit = t.mid * 1.35;
+      this.trial = null;
       this.resize();
+      return;
     }
+    if (!lower) return;
+    this.trial ??= { from: this.dpr, mid, n: 0 };
+    this.trial.n++;
+    this.maxDpr = lower;
+    this.resize();
   }
 
   resize(): void {
@@ -269,11 +304,13 @@ export class Stage {
   }
   pan(dx: number, dy: number): void {
     this.free = true;
+    this.touched = performance.now();
     this.aim = { x: this.cam.x - dx / this.cam.z, y: this.cam.y - dy / this.cam.z, z: this.cam.z };
     Object.assign(this.cam, this.aim);
   }
   zoom(k: number, px: number, py: number): void {
     this.free = true;
+    this.touched = performance.now();
     const [ax, ay] = this.world(px, py);
     const z = Math.min(1.9, Math.max(0.26, this.cam.z * k));
     this.cam.z = z;
