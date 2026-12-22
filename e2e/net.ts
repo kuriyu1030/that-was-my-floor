@@ -4,7 +4,8 @@
 // 公開先のURLを渡すと、送りすぎで止められないように、本物の端末と同じくらいの間合いで送る。
 import { decide } from '../src/cpu/brain.ts';
 import { waiting } from '../src/rules/can.ts';
-import type { Cmd } from '../src/rules/flow.ts';
+import { recall } from '../src/play/past.ts';
+import type { Cmd, Ev } from '../src/rules/flow.ts';
 import type { State } from '../src/rules/state.ts';
 import { WIRE } from '../src/net/wire.ts';
 import type { Down, RoomInfo, Up } from '../src/net/wire.ts';
@@ -38,6 +39,9 @@ class Bot {
   bytes = 0;
   /** 途中から見直す知らせに付いてきた、集計の人数 */
   tally = 0;
+  /** この対局で見た出来事と、見直す知らせに付いてきた、直近の出来事 */
+  saw: Ev[] = [];
+  past: Ev[] = [];
   /** 自分で考えて動くか */
   auto = true;
   closed = 0;
@@ -82,7 +86,9 @@ class Bot {
     else if (m.t === 'poke') this.poked++;
     else {
       must(m.n > this.n || m.whole, `${this.name}: 知らせの順番が前後した`);
-      if (m.whole) this.tally = m.tally?.length ?? 0;
+      if (m.whole) { this.tally = m.tally?.length ?? 0; this.past = m.past ?? []; }
+      if (m.evs[0]?.e === 'day' && m.evs[0].day === 1) this.saw = [];
+      this.saw.push(...m.evs);
       this.n = m.n;
       if (m.id === this.asked) this.asked = 0;
       this.view = m.view;
@@ -110,7 +116,7 @@ class Bot {
       must(p.wish === null, '人の頼まれ物が見えている');
       must(p.toolUsed || p.tool === null, '人の道具が見えている');
     });
-    for (const e of m.evs) must(!('only' in e), '本人だけの中身が、そのまま届いている');
+    for (const e of [...m.evs, ...(m.past ?? [])]) must(!('only' in e), '本人だけの中身が、そのまま届いている');
   }
   move(): void {
     const me = this.room?.me ?? -1;
@@ -153,15 +159,25 @@ async function full(people: number, cpus: number, rule: string): Promise<string>
     await until(() => a.view!.day >= 2, '2日目', 30000);
     const b = bots[1]!;
     b.close();
+    const was = recall([], b.saw);
     await until(() => a.room!.seats[1]!.on === false, '切れたことが伝わる');
     b.view = null;
     await b.open(1);
     await until(() => b.view && b.room?.me === 1, '同じ席に戻れる');
     must(b.tally === people + cpus, '戻った人に、それまでの集計が届いていない');
+    // 日が進んでいれば、古い日の分は落ちている
+    const from = was.slice(was.findIndex((e) => JSON.stringify(e) === JSON.stringify(b.past[0])));
+    must(from.length > 5 && JSON.stringify(b.past.slice(0, from.length)) === JSON.stringify(from), '戻った人に渡した出来事が、切れる前に見た物と違う');
   }
   await until(() => bots.every(over), `${people}人とCPU${cpus}で最後まで`, 52000);
   const v = bots.map((x) => (x.view ? facts(x.view) : ''));
   must(new Set(v).size === 1, '端末ごとに盤が食い違っている');
+  // 開き直しても、最初から見ていたのと同じ出来事を読み返せる
+  a.close();
+  a.view = null as State | null;
+  await a.open(0);
+  await until(() => a.view, '終わったあとに開き直せる');
+  must(JSON.stringify(a.past) === JSON.stringify(recall([], a.saw)), '開き直した人に渡した出来事が、見ていた物と違う');
   must(bots.every((x) => x.no.length < 3), `断られすぎ: ${bots.flatMap((x) => x.no).slice(0, 3).join(' / ')}`);
   const s = `${people}人+CPU${cpus} ${rule}: ${((Date.now() - t) / 1000).toFixed(1)}秒 知らせ${a.n}回 1人${(a.bytes / 1024).toFixed(0)}KB 勝ち=${a.view?.phase.t === 'over' ? a.view.phase.result.winners.join(',') : '?'}`;
   // もう一局と、部屋へ戻る

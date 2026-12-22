@@ -48,8 +48,8 @@ export type Up =
 /** サーバーから */
 export type Down =
   | { t: 'room'; room: RoomInfo }
-  /** whole は、途中から見直すための知らせ。tally はそれまでに数えた回数 */
-  | { t: 'push'; n: number; evs: Ev[]; view: State; id?: number; wait: number; whole?: true; tally?: Stat[] }
+  /** whole は、途中から見直すための知らせ。tally はそれまでに数えた回数、past は直近に起きたこと */
+  | { t: 'push'; n: number; evs: Ev[]; view: State; id?: number; wait: number; whole?: true; tally?: Stat[]; past?: Ev[] }
   | { t: 'no'; id: number; why: string }
   | { t: 'say'; seat: number; i: number }
   | { t: 'poke'; from: number }

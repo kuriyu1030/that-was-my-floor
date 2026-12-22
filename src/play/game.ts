@@ -15,6 +15,7 @@ import type { State, Terms, Turn } from '../rules/state.ts';
 import type { Stage } from '../scene/stage.ts';
 import type { Host, Push } from './host.ts';
 import { AFTER, EACH, LEAD, OTHERS, PACE, bundles, read } from './pace.ts';
+import { Past, whenOf } from './past.ts';
 import { show } from './show.ts';
 import { blank, count } from './tally.ts';
 import type { Stat } from './tally.ts';
@@ -60,8 +61,14 @@ export class Game {
   disp!: State;
   ready = false;
   private doing: Mode = { m: 'idle' };
+  /** 開いている紙。その間、CPUには待ってもらう */
+  private papers = new Set<string>();
   pop: Pop | null = null;
-  log: { day: number; text: string; ev: Ev['e'] }[] = [];
+  /** 読み返すために綴じた、これまでの出来事 */
+  past!: Past;
+  /** 文で伝えた出来事の数と、その最後の文 */
+  said = 0;
+  last = '';
   bubbles = new Map<number, { text: string; loud: boolean; key: number }>();
   ban: Banner | null = null;
   toast: { text: string; icon?: string; key: number } | null = null;
@@ -129,10 +136,20 @@ export class Game {
     return this.doing;
   }
   set mode(m: Mode) {
-    const was = this.pitching();
+    const was = this.waits();
     this.doing = m;
-    // 番の人へ話を組み立てている間は、その人がCPUなら待ってもらう
-    if (was !== this.pitching()) this.host.hold?.(!was);
+    if (was !== this.waits()) this.host.hold?.(!was);
+  }
+  /** 紙を開いた、閉じた。相手がCPUだけなら、読んでいる間は先へ進めない */
+  paper(what: string, on: boolean): void {
+    const was = this.waits();
+    if (on) this.papers.add(what);
+    else this.papers.delete(what);
+    if (was !== this.waits()) this.host.hold?.(!was);
+  }
+  /** CPUに待ってもらうか。番の人へ話を組み立てている間は、その人がCPUなら通信でも待ってもらう */
+  private waits(): boolean {
+    return this.pitching() || (!!this.host.alone && this.papers.size > 0);
   }
   private pitching(): boolean {
     return this.doing.m === 'deal' && this.doing.how === 'pitch';
@@ -186,8 +203,13 @@ export class Game {
         stage.frame(true);
         stage.tw.rush = document.hidden || p.evs.length === 0;
         this.ready = true;
+        this.past = new Past(p.view.day, whenOf(p.view));
       }
       if (p.whole) {
+        if (p.past) {
+          this.past = new Past(p.view.day, whenOf(p.view));
+          for (const same of bundles(p.past)) this.bind(same);
+        }
         if (p.tally) this.stats = p.tally;
         else this.partial = true;
       }
@@ -237,6 +259,7 @@ export class Game {
     tw.haste = 1;
     if (this.dead) return;
     for (const x of same) this.write(x);
+    this.bind(same);
     this.tune();
     const from = tw.clock;
     this.scene = SCENE.has(e.e);
@@ -337,10 +360,10 @@ export class Game {
     } else if (ev.e === 'lay') this.disp.floors[ev.at] = { t: 'C', n: KIND_OF.indexOf(ev.kind), up: true, seen: 0 };
     else if (ev.e === 'drift') this.disp.floors[ev.at] = { t: 'C', n: -1, up: false, seen: 0 };
     const text = tell(ev, (i) => this.name(i), this.disp.n);
-    if (text) {
-      this.log.push({ day: this.disp.day, text, ev: ev.e });
-      if (this.log.length > 300) this.log.shift();
-    }
+    if (text) { this.said++; this.last = text; }
+  }
+  private bind(same: Ev[]): void {
+    if (!this.brief) this.past.add(same, (i) => this.name(i), this.host.players.length);
   }
   /** 直前に失われた床をふくむ島 */
   before(cell: number): Set<number> {
@@ -372,7 +395,7 @@ export class Game {
     const p = this.host.players[seat];
     if (!p?.cpu) return;
     const list = FOLK[p.who]!.say[when];
-    this.hush(seat, list[(this.log.length + seat) % list.length]!);
+    this.hush(seat, list[(this.said + seat) % list.length]!);
   }
   heard(seat: number, line: number): void {
     const text = line === 0 ? 'それ、床なんだけど。' : null;
@@ -392,7 +415,7 @@ export class Game {
       this.bump();
     } else if (this.host.players[seat]?.cpu) {
       // どの端末でも、同じ人が同じことを言うように決める
-      const x = (this.log.length * 7 + seat * 3 + by) % 10;
+      const x = (this.said * 7 + seat * 3 + by) % 10;
       if (!near && x > 2) return;
       window.setTimeout(() => this.chat(seat, 'robbed'), 500);
       // 取った側の返しは、取られた側のせりふを引っこめてから

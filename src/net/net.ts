@@ -283,7 +283,7 @@ export class Net implements Host {
         if (this.until && Date.now() > this.until + 2500 && m.id === undefined && !m.whole && m.evs.some((e) => 'seat' in e && e.seat === this.me)) this.onLate();
         this.since = Date.now();
         this.until = m.wait ? Date.now() + m.wait : 0;
-        const p: Push = { evs: m.evs, view: m.view, n: m.n, ...(m.whole ? { whole: true } : {}), ...(m.tally ? { tally: m.tally } : {}) };
+        const p: Push = { evs: m.evs, view: m.view, n: m.n, ...(m.whole ? { whole: true } : {}), ...(m.tally ? { tally: m.tally } : {}), ...(m.past ? { past: m.past } : {}) };
         if (this.sink) this.sink(p);
         else this.box.push(p);
         const c = m.id !== undefined ? this.calls.get(m.id) : undefined;

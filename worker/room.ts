@@ -7,6 +7,7 @@ import { cleanCmd } from '../src/net/clean.ts';
 import { LIMITS, PING, PONG, SEATS, WIRE, cleanName } from '../src/net/wire.ts';
 import type { Down, RoomInfo, Up } from '../src/net/wire.ts';
 import { span } from '../src/play/pace.ts';
+import { recall } from '../src/play/past.ts';
 import { LATE, blank, count, turnKey } from '../src/play/tally.ts';
 import type { Stat } from '../src/play/tally.ts';
 import { sameIsle, waiting } from '../src/rules/can.ts';
@@ -43,6 +44,8 @@ interface Data {
   late?: number[];
   /** 表彰のために数えた回数 */
   tally?: Stat[];
+  /** 戻ってきた人が読み返すための、直近の出来事 */
+  past?: Ev[];
   /** いまの番と、それが始まった知らせの番号 */
   turn?: string;
   from?: number;
@@ -187,6 +190,7 @@ export class Room extends DurableObject<Env> {
     d.done = Math.min(d.since + SHOW, Math.max(d.since, d.done ?? 0) + span(evs, (i) => d.seats[i]!.name, d.seats.length));
     const turn = turnKey(d.game!);
     if (turn !== d.turn) { d.turn = turn; d.from = d.seq; }
+    d.past = recall(d.past ?? [], evs);
     this.save();
     const memo = new Map<number, string>();
     for (const l of this.lines()) {
@@ -201,7 +205,7 @@ export class Room extends DurableObject<Env> {
   }
   private view(ws: WebSocket, seat: number): void {
     const d = this.d!;
-    if (d.game) this.tell(ws, { t: 'push', n: d.seq, evs: [], view: look(d.game, seat), wait: this.wait(), whole: true, ...(d.tally ? { tally: d.tally } : {}) });
+    if (d.game) this.tell(ws, { t: 'push', n: d.seq, evs: [], view: look(d.game, seat), wait: this.wait(), whole: true, ...(d.tally ? { tally: d.tally } : {}), ...(d.past ? { past: d.past.map((e) => lookEv(e, seat)) } : {}) });
   }
   /** 1手進める。数えるのは、床がなくなる前の盤で */
   private move(i: number, cmd: Cmd): Ev[] {
@@ -374,6 +378,7 @@ export class Room extends DurableObject<Env> {
         d.sub = d.seats.map(() => false);
         d.late = [];
         d.tally = d.seats.map(blank);
+        d.past = [];
         // 前から離れている人の番は、待たずにCPUが進める
         d.off = d.seats.map((s, j) => (s.cpu || this.online(j) ? 0 : d.off[j] || Date.now()));
         const evs = start(d.game);

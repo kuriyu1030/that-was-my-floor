@@ -6,6 +6,7 @@ import type { Kind, Tool } from '../rules/cards.ts';
 import { HAND_MAX, craneSeats, dealSeats, hasPort, radioSeats, supply, toolAlive, turnOf, waiting } from '../rules/can.ts';
 import { weary, worth } from '../rules/flow.ts';
 import type { Game, Mark, Pop } from '../play/game.ts';
+import { whenOf } from '../play/past.ts';
 import { KIND, SAY, SKY_NAME, TOOL } from '../play/words.ts';
 import type { Cast } from '../play/words.ts';
 import { GY, wx, wy } from '../scene/stage.ts';
@@ -14,7 +15,7 @@ import { Net } from '../net/net.ts';
 import { DealMaker, DealReply } from './deal.tsx';
 import { Left, Nudge, lagging, useClock } from './online.tsx';
 import { usePads } from './pads.ts';
-import { Btn, Card, Die, Flag, Head, Icon, Paper, Pic, Pips, SkyPic, ToolPic } from './parts.tsx';
+import { Btn, Card, Die, Flag, Head, Icon, Lines, Paper, Pic, Pips, SkyPic, ToolPic } from './parts.tsx';
 
 export const useBump = (listen: (f: () => void) => () => void): void => {
   const [, tick] = useReducer((n: number) => n + 1, 0);
@@ -118,14 +119,12 @@ const First = () => <em class="first" aria-hidden="true">先</em>;
 function Days({ g, onMenu, onLog }: { g: Game; onMenu: () => void; onLog: () => void }) {
   const v = g.disp;
   const r = v.rule;
-  const p = v.phase;
-  const turn = turnOf(v);
-  const when = turn ? (turn.half ? '午後' : '午前') : p.t === 'dusk' || (p.t === 'trim' && p.next === 'meal') ? '夕方' : p.t === 'night' ? '嵐' : p.t === 'over' ? '帰る日' : '朝';
+  const when = whenOf(v);
   const mark = (d: number): string | null => (d === r.days ? 'flag' : d === r.mail ? 'mail' : null);
   return (
     <header class="days">
       <button type="button" class="round" aria-label="メニュー" onClick={onMenu}><Icon n="menu" size={20} /></button>
-      <button type="button" class="strip" data-pad onClick={onLog} aria-label={`${v.day}日目、${when}。記録を見る`}>
+      <button type="button" class="strip" data-pad onClick={onLog} aria-label={`${v.day}日目、${when}。これまでの出来事を見る`}>
         <b>{v.day}<small>日目</small></b>
         <span class="when">{when}</span>
         <span class={`track ${r.days > 7 ? 'many' : ''}`} aria-hidden="true">
@@ -133,6 +132,7 @@ function Days({ g, onMenu, onLog }: { g: Game; onMenu: () => void; onLog: () => 
             <i key={d} class={`${d < v.day ? 'past' : d === v.day ? 'now' : ''} ${mark(d) ? 'key' : ''}`}>{mark(d) ? <Icon n={mark(d)!} size={13} /> : d}</i>
           ))}
         </span>
+        <Icon n="past" size={15} class="more" />
       </button>
       <button type="button" class="round" aria-label="盤全体を見る" onClick={() => g.stage.whole()}><Icon n="whole" size={20} /></button>
     </header>
@@ -232,12 +232,17 @@ function Steps({ step, net }: { step: number; net: boolean }) {
 }
 
 /** 実況の札。だれが何をしたかを、顔と札の絵つきで伝える。押すと、待たずに次へ */
+/** だれのことか。3人からは2段に積む */
+const Heads = ({ g, seats, size, flag }: { g: Game; seats: number[]; size: number; flag?: boolean }) => (
+  <span class={`who n${Math.min(4, seats.length)}`}>{seats.slice(0, 4).map((i) => <span key={i}><Head who={g.host.players[i]!.who} size={size} />{flag && <Flag i={i} />}</span>)}</span>
+);
+
 function CastBar({ g, c, wide }: { g: Game; c: Cast & { key: number }; wide?: boolean }) {
   return (
     <div class={`cast ${wide ? 'wide' : ''} ${c.text.length > 24 ? 'long' : ''}`}>
       <div class="in" key={c.key}>
-        {c.seats.length > 0 && <span class={`who n${Math.min(4, c.seats.length)}`}>{c.seats.slice(0, 4).map((i) => <span key={i}><Head who={g.host.players[i]!.who} size={42} /><Flag i={i} /></span>)}</span>}
-        <p role="status" aria-live="polite">{c.text}</p>
+        {c.seats.length > 0 && <Heads g={g} seats={c.seats} size={42} flag />}
+        <p role="status" aria-live="polite"><Lines text={c.text} /></p>
         {c.kind && <Pic k={c.kind} />}
       </div>
       <button type="button" class="skip" aria-label="待たずに次へ" onClick={() => g.hurry()}>{g.busy && <Icon n="skip" size={20} />}</button>
@@ -245,7 +250,7 @@ function CastBar({ g, c, wide }: { g: Game; c: Cast & { key: number }; wide?: bo
   );
 }
 
-function Tray({ g, ask }: { g: Game; ask: (what: 'deal' | 'say' | 'tool' | 'wish') => void }) {
+function Tray({ g, ask }: { g: Game; ask: (what: 'deal' | 'say' | 'tool' | 'wish' | 'log') => void }) {
   useClock(g.host instanceof Net ? 1000 : 0);
   const me = g.host.me;
   const v = g.view;
@@ -325,7 +330,7 @@ function Tray({ g, ask }: { g: Game; ask: (what: 'deal' | 'say' | 'tool' | 'wish
   const stuck = p.t === 'turn' && p.seat === me && p.net;
   // 動いている間は、何が起きたかを文でも伝える
   const lost = net?.link === 'lost' ? '通信が切れました。つなぎ直しています。' : covered && !g.busy ? 'CPUが代わりに進めています。' : '';
-  const line = lost || (g.busy && g.log.at(-1)?.text) || (mailing && drop.length && !worth(v.rule, KIND_OF[drop[0]!]!, mine.wish) ? `${KIND[KIND_OF[drop[0]!]!].name}は0点。倍にしても0点です。` : hint(g));
+  const line = lost || (g.busy && g.last) || (mailing && drop.length && !worth(v.rule, KIND_OF[drop[0]!]!, mine.wish) ? `${KIND[KIND_OF[drop[0]!]!].name}は0点。倍にしても0点です。` : hint(g));
   const now = g.disp.phase;
   const cue = L || covered ? '' : now.t === 'turn' && now.seat === me ? 'あなたの番' : g.asked() && p.t !== 'turn' ? 'あなたが選ぶ' : '';
   // ほかの人の番や、夜と朝の出来事は、手元のふちに掛けた札で伝える
@@ -343,7 +348,7 @@ function Tray({ g, ask }: { g: Game; ask: (what: 'deal' | 'say' | 'tool' | 'wish
         {!L && g.disp.first === me && <span class="sr">今日の先手</span>}
         {d.tired > 0 && <span class="tired" aria-label={`疲れ${d.tired}`}><Icon n="tired" size={18} />{d.tired}</span>}
         {net && net.until > 0 && !cue && <Left net={net} mine={false} />}
-        {t ? <Steps step={t.step} net={stuck} /> : <span class="gap" />}
+        {t ? <Steps step={t.step} net={stuck} /> : L ? <span class="gap" /> : <button type="button" class="pastbtn" aria-label="これまでの出来事" onClick={() => ask('log')}><Icon n="past" size={17} /><span>これまで</span></button>}
       </div>
       <div class="acts">{hot && !t ? <button type="button" class="yuka" onClick={() => g.sayYuka()}>それ、床なんだけど。</button> : acts}</div>
       <div class="hand">
@@ -578,6 +583,37 @@ function Teach({ g, onQuit }: { g: Game; onQuit: () => void }) {
   );
 }
 
+/** これまでの出来事。いつ、だれが、何をしたか。いちばん下が、いま */
+export function PastSheet({ g, onClose }: { g: Game; onClose: () => void }) {
+  useBump(useRef((f: () => void) => g.listen(f)).current);
+  const parts = g.past.parts.filter((p) => p.lines.length);
+  const end = useRef(true);
+  // 開いたときは、いちばん新しい所を見せる。さかのぼって読んでいる間は、動かさない
+  useLayoutEffect(() => {
+    const box = document.querySelector('.sheet.log .in');
+    if (box && end.current) box.scrollTop = box.scrollHeight;
+  });
+  useEffect(() => {
+    const box = document.querySelector('.sheet.log .in');
+    const move = (): void => { end.current = box!.scrollHeight - box!.scrollTop - box!.clientHeight < 30; };
+    box?.addEventListener('scroll', move, { passive: true });
+    return () => box?.removeEventListener('scroll', move);
+  }, []);
+  return (
+    <Paper title="これまで" onClose={onClose} class="log">
+      {!parts.length && <p class="dim">まだ、何も起きていません。</p>}
+      {parts.map((p) => (
+        <section key={`${p.day}${p.when}`}>
+          <h3>{p.day}<small>日目</small><em>{p.when}</em></h3>
+          <ol>{p.lines.map((l, i) => (
+            <li key={i}><Heads g={g} seats={l.seats} size={34} /><p><Lines text={l.text} /></p>{l.kind && <Pic k={l.kind} />}</li>
+          ))}</ol>
+        </section>
+      ))}
+    </Paper>
+  );
+}
+
 export function Play({ g, onMenu, onOver }: { g: Game; onMenu: () => void; onOver: () => void }) {
   stage = g.stage;
   useBump(useRef((f: () => void) => g.listen(f)).current);
@@ -601,6 +637,7 @@ export function Play({ g, onMenu, onOver }: { g: Game; onMenu: () => void; onOve
   const q = g.ready && g.asked() ? g.view.phase : null;
   const need = !q ? '' : q.t !== 'turn' ? q.t : q.sub ? `${q.sub.t}${q.sub.t === 'deal' ? q.sub.ver : ''}` : '';
   useEffect(() => { if (need) setOpen(null); }, [need]);
+  useEffect(() => { g.paper('play', open !== null); }, [g, open]);
   if (!g.ready) return <div class="play" ref={root} />;
   const mates = g.disp.seats.map((_, i) => (i + Math.max(0, g.host.me)) % g.disp.n).filter((i) => i !== g.host.me);
   const t = g.mine();
@@ -637,7 +674,7 @@ export function Play({ g, onMenu, onOver }: { g: Game; onMenu: () => void; onOve
         </Paper>
       )}
       {open === 'say' && <Paper title="ひとこと" onClose={() => setOpen(null)}><div class="says">{SAY.map((x, i) => <button type="button" key={x} class={i === 0 ? 'main' : ''} onClick={() => { setOpen(null); g.host.say(i); }}>{x}</button>)}</div></Paper>}
-      {open === 'log' && <Paper title="これまで" onClose={() => setOpen(null)} class="log"><ol>{[...g.log].reverse().map((l, i) => <li key={g.log.length - i} class={`ev-${l.ev}`}>{l.ev === 'day' ? <b>{l.text}</b> : l.text}</li>)}</ol></Paper>}
+      {open === 'log' && <PastSheet g={g} onClose={() => setOpen(null)} />}
     </div>
   );
 }

@@ -126,7 +126,7 @@ p, dd, li, .toast { word-break: auto-phrase; text-wrap: pretty; }
 
 .strip { --side: top; }
 .days { position: absolute; z-index: 10; left: calc(8px + var(--sl)); right: calc(8px + var(--sr)); top: calc(6px + var(--st)); display: flex; gap: 6px; justify-content: space-between; }
-.round { width: 44px; height: 44px; display: grid; place-items: center; border: 0 solid transparent; border-image: url(/art/f-kami.webp) 72 fill / 14px / 0; padding-bottom: 3px; }
+.round { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 0 solid transparent; border-image: url(/art/f-kami.webp) 72 fill / 14px / 0; padding-bottom: 3px; }
 .strip { flex: 0 1 auto; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px 1px; border: 0 solid transparent; border-image: url(/art/f-plain.webp) 72 fill / 15px / 1px; font-family: Kanban; }
 .strip > b { font-size: 24px; line-height: 1; white-space: nowrap; } .strip > b small { font-size: 13px; margin-left: 1px; }
 .strip .when { font-size: 17px; min-width: 2.1em; color: var(--shu); }
@@ -172,6 +172,8 @@ p, dd, li, .toast { word-break: auto-phrase; text-wrap: pretty; }
 .steps .now { color: var(--sumi); }
 .steps .done { color: #a39c88; }
 .steps .done::after { content: '済'; position: absolute; inset: -3px 0 0; margin: auto; width: 26px; height: 26px; display: grid; place-items: center; font-size: 15px; color: var(--shu); border: 2px solid var(--shu); border-radius: 50%; background: rgb(243 231 203 / .8); transform: rotate(-14deg); animation: seal .22s cubic-bezier(.3, 1.6, .5, 1); }
+/* 3つ並ぶと、いちばん狭い画面では紙からはみ出す */
+@media (max-width: 385px) { .tray .acts:has(> .btn:nth-child(3)):not(:has(.big)) > .btn { font-size: 16px; padding: 0 6px 4px; } }
 @media (max-width: 385px) { .self { gap: 7px; } .steps { gap: 3px; } .steps li { padding: 5px 6px 6px; } }
 @keyframes seal { from { transform: scale(2.2) rotate(10deg); opacity: 0; } }
 .tray .acts { min-height: 60px; justify-content: center; align-items: stretch; gap: 5px; }
@@ -197,6 +199,7 @@ p, dd, li, .toast { word-break: auto-phrase; text-wrap: pretty; }
 @keyframes shake { 20%, 60% { transform: translateX(-6px) rotate(-4deg); } 40%, 80% { transform: translateX(6px) rotate(1deg); } }
 
 /* ---- 実況の札。手元のふちに掛ける */
+.line { display: inline-block; }
 .cast { position: absolute; z-index: 3; left: 7px; right: 7px; bottom: calc(100% - 21px); min-height: 55px; display: flex; align-items: stretch; color: var(--paper); border: 0 solid transparent; border-image: url(/art/f-dark.webp) 72 fill / 18px / 2px; animation: hang .24s ease-out; }
 @keyframes hang { from { transform: translateY(16px); opacity: 0; } }
 .cast .in { flex: 1; min-width: 0; display: flex; align-items: center; gap: 11px; padding: 6px 0 8px 12px; animation: cast .28s cubic-bezier(.2, 1.3, .4, 1); }
@@ -252,13 +255,26 @@ p, dd, li, .toast { word-break: auto-phrase; text-wrap: pretty; }
 .pickkind { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 7px; padding: 8px 4px; } .pickkind small { display: block; font: 400 12px/1.2 Kanban; text-align: center; white-space: nowrap; } .pickkind .known { outline: 3px solid var(--matsu); outline-offset: 2px; border-radius: 4px; }
 .people { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; } .who:is(button) { padding: 8px 14px; border: 2px solid var(--sumi); border-radius: 8px; background: var(--kami); } .who b { display: block; font: 400 18px/1.3 Kanban; } .who:is(button) small { font-size: 12.5px; }
 .says { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .says button { min-height: 48px; padding: 6px 10px; background: #fffdf4; border: 2.2px solid var(--sumi); border-radius: 18px; } .says .main { grid-column: 1 / -1; font: 400 24px/1.2 Kanban; min-height: 60px; background: var(--shu); color: #fff8e6; }
-.log ol { list-style: none; font-size: 14px; } .log li { padding: 3px 0; border-bottom: 1px solid rgb(31 42 51 / .13); } .log b { font: 400 19px Kanban; color: var(--shu); }
+/* 読み返す紙。いつ、だれが、何をしたか */
+.log section + section { margin-top: 15px; } .log ol { list-style: none; }
+.log h3 { position: sticky; top: -2px; z-index: 1; display: flex; align-items: baseline; gap: 1px; margin: 0 -2px; padding: 4px 4px 3px; font: 400 23px/1.2 Kanban; background: var(--paper) url(/art/grain.webp) 0 0 / 192px; border-bottom: 2px solid var(--sumi); } .log h3 small { font-size: 14px; } .log h3 em { margin-left: 9px; font-style: normal; font-size: 18px; color: var(--shu); }
+.log li { display: flex; align-items: center; gap: 10px; min-height: 45px; padding: 4px 3px 5px; border-bottom: 1px dashed rgb(31 42 51 / .3); font-size: 15px; line-height: 1.42; } .log li > p { flex: 1; min-width: 0; margin: 0; } .log li .pic { flex: none; width: 34px; height: 34px; border-radius: 4px; box-shadow: 0 0 0 1.6px var(--sumi); }
+.log .who { flex: none; width: 42px; display: flex; justify-content: center; } .log .who .head { display: block; } .log .n2 .head { width: 27px !important; height: 27px !important; } .log .n2 > span + span { margin-left: -7px; } .log :is(.n3, .n4) { display: grid; grid-template-columns: 20px 20px; gap: 1px; } .log :is(.n3, .n4) .head { width: 20px !important; height: 20px !important; }
+.pastbtn { margin: -10px -4px -10px auto; padding: 0 7px 2px; min-height: 44px; display: flex; align-items: center; gap: 4px; font: 400 15px/1 Kanban; color: #57534a; } .strip .more { color: #6b665a; margin-left: auto; }
+@media (max-width: 899px) and (min-height: 521px) { .track::after { content: ''; width: 1.6px; margin: 1px 0 1px 5px; background: rgb(31 42 51 / .25); } }
+@media (max-width: 385px) { .self:has(.left):has(.tired) .pastbtn span { display: none; } }
+@media (max-width: 399px) { .strip { gap: 5px; padding: 0 9px 1px; } .track { gap: 1px; } .track i { min-width: 16px; } .track::after { margin-left: 3px; } }
+/* 帯が長いと、右の丸いボタンを画面の外へ押し出す。過ぎた日から畳む */
+@media (max-width: 519px) { .track.many .past { display: none; } }
+@media (max-width: 350px) { .strip { gap: 4px; padding: 0 8px 1px; } .track i { min-width: 14px; } .track .past, .track::after { display: none; } .track.many i:not(.now):not(.key) { width: 4px; min-width: 4px; height: 4px; margin: 0 .5px; } }
+@media (max-height: 520px) and (orientation: landscape) { .self:has(.left) .pastbtn { display: none; } }
+@media (max-width: 700px) and (max-height: 520px) and (orientation: landscape) { .pastbtn { display: none; } }
 .list p { margin: 3px 0; } .list b { font: 400 16px Kanban; color: var(--sumi); margin-right: .6em; } .person h2 { font: 400 26px/1.2 Kanban; }
 
 /* ---- 広い画面 */
 @media (min-width: 900px) and (min-height: 560px) {
   .toast { top: 18px; }
-  .days { left: 14px; right: 14px; top: 12px; } .days .round { order: 1; } .days .strip { --side: left; margin-right: auto; width: 236px; flex-wrap: wrap; gap: 3px 10px; padding: 7px 13px 9px; } .strip > b { font-size: 29px; } .strip .when { font-size: 21px; } .track { flex-basis: 100%; }
+  .days { left: 14px; right: 14px; top: 12px; } .days .round { order: 1; } .days .strip { --side: left; margin-right: auto; width: 236px; flex-wrap: wrap; gap: 3px 10px; padding: 7px 13px 9px; } .strip > b { font-size: 29px; } .strip .when { font-size: 21px; } .track { flex-basis: 100%; order: 1; }
   .mates { --side: left; left: 14px; right: auto; top: 98px; width: 236px; flex-direction: column; gap: 8px; }
   .mate { flex: none; max-width: none; min-height: 68px; padding: 4px 8px 4px 5px; } .mate .face { width: 56px; height: 58px; } .mate .face .head { width: 62px; } .mate .face .flag { left: 17px; } .mate b { font-size: 19px; } .nums { font-size: 18px; gap: 0 9px; }
   .mate.now { transform: translateX(7px); }
