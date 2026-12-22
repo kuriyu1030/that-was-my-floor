@@ -171,7 +171,9 @@ p, dd, li, .toast { word-break: auto-phrase; text-wrap: pretty; }
 .fan .card { flex: 0 1 74px; min-width: 0; }
 .fan .dim { align-self: center; }
 .yuka { position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translateX(-50%) rotate(-2deg); padding: 9px 22px 14px; font-family: Kanban; font-size: 25px; white-space: nowrap; color: #fff8e6; border: 0 solid transparent; border-image: url(/art/f-shu.webp) 72 fill / 19px / 0; animation: yuka .3s cubic-bezier(.2, 1.8, .4, 1), shake .5s .3s; }
-.yuka.side { left: auto; right: 10px; bottom: calc(100% - 6px); transform: rotate(-1.4deg); padding: 6px 15px 10px; font-size: 18px; border-image-width: 14px; animation: none; }
+/* 自分の番のときは、盤の目印をふさがないように、案内の行に重ねる */
+.yuka.side { bottom: auto; top: -15px; transform: translateX(-50%) rotate(-1.2deg); padding: 7px 18px 11px; font-size: 18px; border-image-width: 14px; animation: none; }
+.tray:has(.yuka.side) .hint { visibility: hidden; }
 @keyframes yuka { from { transform: translateX(-50%) rotate(7deg) scale(.3); opacity: 0; } }
 @keyframes shake { 20%, 60% { transform: translateX(-52%) rotate(-4deg); } 40%, 80% { transform: translateX(-48%) rotate(1deg); } }
 
@@ -225,7 +227,8 @@ p, dd, li, .toast { word-break: auto-phrase; text-wrap: pretty; }
   .mate { flex: none; min-height: 50px; }
   .tray { --side: right; left: auto; right: 0; top: 0; bottom: 0; width: min(318px, 42vw); margin: 0; padding: calc(8px + var(--st)) calc(10px + var(--sr)) calc(8px + var(--sb)) 12px; display: flex; flex-direction: column; justify-content: space-between; }
   .tray .acts { flex-wrap: wrap; } .tray .acts > .btn { flex: 1 1 30%; } .duo { flex: 1 1 100%; flex-direction: row; order: 3; } .duo .btn { min-height: 40px; }
-  .yuka, .yuka.side { left: auto; right: calc(100% + 12px); bottom: 14px; transform: rotate(-2deg); font-size: 18px; animation: none; }
+  .yuka.side { top: 0; padding: 4px 14px 7px; font-size: 16px; border-image-width: 12px; }
+  .yuka:not(.side) { left: auto; right: calc(100% + 12px); bottom: 14px; transform: rotate(-2deg); font-size: 18px; animation: none; }
   .toast { top: 12px; }
   .hand { min-height: 86px; } .wish { width: 42px; }
 }
