@@ -5,21 +5,23 @@ import { FOLK } from '../cpu/folk.ts';
 import { Net, lastRoom } from '../net/net.ts';
 import { Game, SPEED } from '../play/game.ts';
 import { Solo, forget, saved } from '../play/host.ts';
+import { Lesson } from '../play/lesson.ts';
 import type { Host, Player } from '../play/host.ts';
 import { RULES, SIX } from '../rules/house.ts';
 import type { Stage } from '../scene/stage.ts';
 import { hold } from './hand.ts';
+import { Howto } from './howto.tsx';
 import { About, Records, Settings } from './misc.tsx';
 import { Enter, Lobby, NextFoot } from './online.tsx';
 import { Btn, Paper } from './parts.tsx';
 import { Play } from './play.tsx';
-import { addRecord, prefs } from './prefs.ts';
+import { addRecord, prefs, record } from './prefs.ts';
 import { ResultSheet } from './result.tsx';
 import { Setup } from './setup.tsx';
 import type { Plan } from './setup.tsx';
 import { Title } from './title.tsx';
 
-export type Sheet = null | 'setup' | 'online' | 'howto' | 'records' | 'settings' | 'about' | 'menu' | 'quit';
+export type Sheet = null | 'first' | 'setup' | 'online' | 'howto' | 'records' | 'settings' | 'about' | 'menu' | 'quit';
 
 const NAME = document.title;
 const shuffle = <T,>(a: T[]): T[] => {
@@ -104,6 +106,12 @@ export function App({ stage }: { stage: Stage }) {
     const x = saved();
     if (x) alone(new Solo(x.s, x.players, x.me), true);
   };
+  const lesson = (): void => {
+    const h = new Lesson(prefs.name || FOLK[prefs.who]!.name, prefs.who);
+    h.rate = SPEED;
+    h.game = begin(h);
+    h.open();
+  };
   const home = (): void => {
     line.current?.end();
     line.current = null;
@@ -116,8 +124,9 @@ export function App({ stage }: { stage: Stage }) {
     const r = n.room;
     if (r && n.link === 'on') {
       if (r.state === 'lobby') {
-        if (live.current) fold();
-      } else if (!live.current || round.current !== r.games) {
+        // 待つ間に練習しているだけなら、そのまま続けさせる
+        if (live.current?.host === n) fold();
+      } else if (live.current?.host !== n || round.current !== r.games) {
         round.current = r.games;
         begin(n);
       }
@@ -164,6 +173,7 @@ export function App({ stage }: { stage: Stage }) {
     const g = live.current;
     if (done || !g) return;
     setDone(true);
+    if (g.host.lock) { addRecord((r) => { r.learned = true; }); return; }
     const p = g.view.phase;
     const me = g.host.me;
     // 終わったあとに見に来ただけなら、数えない
@@ -192,17 +202,27 @@ export function App({ stage }: { stage: Stage }) {
   useAwake(!!game && !done);
   const close = (): void => setSheet(null);
   const far = !!net && game?.host === net;
+  const drill = !!game?.host.lock;
 
   return (
     <>
-      {game && <Play key={`p${game.id}`} g={game} onMenu={() => setSheet('menu')} onOver={over} />}
+      {game && <Play key={`p${game.id}`} g={game} onMenu={() => (drill ? fold() : setSheet('menu'))} onOver={over} />}
       {game && done && (
-        <ResultSheet g={game} foot={far && net.room ? <NextFoot net={net} onLeave={leave} /> : (
+        <ResultSheet g={game} foot={drill ? (
+          <><Btn tone="shu" onClick={() => { fold(); if (!net) setSheet('setup'); }}>{net ? '部屋へ戻る' : 'ひとりで遊ぶ'}</Btn>{!net && <Btn icon="back" onClick={fold}>題字へ</Btn>}</>
+        ) : far && net.room ? <NextFoot net={net} onLeave={leave} /> : (
           <><Btn tone="shu" onClick={() => { const h = game.host; alone(Solo.fresh(game.view.rule, h.players, h.me)); }}>もう一度、漂流する</Btn><Btn icon="back" onClick={home}>題字へ</Btn></>
         )} />
       )}
-      {!game && <Title stage={stage} saved={saved()} room={net ? null : lastRoom()} onResume={resume} onRoom={join} onSolo={() => setSheet('setup')} onSheet={(s) => { setCode(''); setSheet(s); }} />}
+      {!game && <Title stage={stage} saved={saved()} room={net ? null : lastRoom()} onResume={resume} onRoom={join} onSolo={() => setSheet(record.learned || record.plays ? 'setup' : 'first')} onSheet={(s) => { setCode(''); setSheet(s); }} />}
       {net && (!game || net.link === 'gone') && <Lobby net={net} onLeave={leave} onBook={() => setSheet('howto')} />}
+      {sheet === 'first' && (
+        <Paper title="はじめてですか" onClose={close}>
+          <p>2分ほどの練習があります。歩いて、取って、取られて、帰るまで。</p>
+          <div class="acts"><Btn tone="shu" onClick={lesson}>練習する</Btn><Btn onClick={() => setSheet('setup')}>すぐに遊ぶ</Btn></div>
+        </Paper>
+      )}
+      {sheet === 'howto' && <Howto rule={game && !drill ? game.view.rule : RULES[net?.room?.rule ?? 'six']!} onClose={close} onLesson={game ? undefined : lesson} />}
       {sheet === 'online' && <Enter code={code} onClose={() => { setCode(''); close(); }} onJoin={join} />}
       {sheet === 'setup' && <Setup onClose={close} onStart={solo} warn={!!saved()} />}
       {sheet === 'settings' && <Settings onClose={close} onChange={() => { if (game) game.opts = options(); document.documentElement.classList.toggle('calm', prefs.calm); stage.calm = prefs.calm; }} onAbout={() => setSheet('about')} />}

@@ -222,6 +222,7 @@ function Tray({ g, ask }: { g: Game; ask: (what: 'deal' | 'say' | 'tool' | 'wish
   const hot = g.yuka && g.yuka.until > Date.now();
   const net = g.host instanceof Net ? g.host : null;
   const covered = !!net?.room?.seats[me]?.sub;
+  const L = g.host.lock;
   const say = (w: string | null, f: () => void) => (): void => (w ? g.note(w) : f());
 
   const onCard = (id: number): void => {
@@ -250,7 +251,8 @@ function Tray({ g, ask }: { g: Game; ask: (what: 'deal' | 'say' | 'tool' | 'wish
   } else if (t && !t.sub && m.m !== 'idle' && m.m !== 'card' && m.m !== 'tool' && m.m !== 'deal') acts = <Btn class="wide" icon="back" onClick={() => g.cancel()}>やめる</Btn>;
   else if (t && !t.sub) {
     const w = { take: g.why('take'), float: g.why('float'), gather: g.why('gather'), deal: g.why('deal'), tool: g.why('tool') };
-    acts = (
+    if (L) acts = <>{L.acts.has('float') && <Btn tone="yama" icon="float" class="wide" onClick={() => g.set({ m: 'float', cells: [] })}>浮かべる</Btn>}{L.acts.has('end') && <Btn tone="ai" icon="end" class="wide" onClick={() => void g.act({ c: 'end' })}>終える</Btn>}</>;
+    else acts = (
       <>
         <Btn tone="yama" icon="take" class="big" off={w.take} onClick={say(w.take, () => g.set({ m: 'take' }))}>取る</Btn>
         <Btn tone="yama" icon="float" class="big" off={w.float} onClick={say(w.float, () => g.set({ m: 'float', cells: [] }))}>浮かべる</Btn>
@@ -263,7 +265,7 @@ function Tray({ g, ask }: { g: Game; ask: (what: 'deal' | 'say' | 'tool' | 'wish
         <Btn tone="ai" icon="end" class="fin" onClick={() => void g.act({ c: 'end' })}>終える</Btn>
       </>
     );
-  } else if (p.t !== 'over') {
+  } else if (p.t !== 'over' && !L) {
     const to = g.pitchTo();
     acts = (
       <>
@@ -279,9 +281,9 @@ function Tray({ g, ask }: { g: Game; ask: (what: 'deal' | 'say' | 'tool' | 'wish
   return (
     <section class={`tray ${t ? 'mine' : ''}`} data-pad>
       {hot && <button type="button" class={`yuka ${g.targets().length ? 'side' : ''}`} onClick={() => g.sayYuka()}>それ、床なんだけど。</button>}
-      <p class="hint" aria-live="polite">{line}</p>
+      {!L && <p class="hint" aria-live="polite">{line}</p>}
       <div class="self">
-        <button type="button" class="meface" aria-label="ひとこと言う" onClick={() => ask('say')}><Head who={g.host.players[me]!.who} face={d.tired >= 2 ? 3 : 0} size={40} /><Flag i={me} /><Icon n="bubble" size={15} class="tip" /></button>
+        <button type="button" class="meface" aria-label="ひとこと言う" disabled={!!L} onClick={() => ask('say')}><Head who={g.host.players[me]!.who} face={d.tired >= 2 ? 3 : 0} size={40} /><Flag i={me} />{!L && <Icon n="bubble" size={15} class="tip" />}</button>
         <Pips n={d.water} icon="water" name="水" />
         <Pips n={d.food} icon="food" name="食料" />
         {d.tired > 0 && <span class="tired" aria-label={`疲れ${d.tired}`}><Icon n="tired" size={18} />{d.tired}</span>}
@@ -329,7 +331,7 @@ function CardSheet({ g, id }: { g: Game; id: number }) {
           <Btn icon="float" off={lay} onClick={say(lay, () => g.set({ m: 'aim', id, how: 'lay', cells: [] }))}>床として置く</Btn>
           <Btn icon="scrap" off={scrap} onClick={say(scrap, () => g.set({ m: 'aim', id, how: 'scrap', cells: [] }))}>箱2つにばらす</Btn>
         </div>
-        {(use || lay) && g.mine() && <p class="dim">{lay ?? use}</p>}
+        {(use || lay) && g.mine() && !g.host.lock && <p class="dim">{lay ?? use}</p>}
       </div>
     </Paper>
   );
@@ -477,6 +479,25 @@ function Banner({ g }: { g: Game }) {
   return <div class="ban plain" role="status"><b>迎えの船</b></div>;
 }
 
+/** 練習の案内。紙が出ている間も読めるように、いちばん手前に置く */
+function Teach({ g, onQuit }: { g: Game; onQuit: () => void }) {
+  const L = g.host.lock!;
+  if (g.over && !L.acts.size) return null;
+  return (
+    <>
+      <header class="teach" data-pad>
+        <p class="at" aria-hidden="true">{L.n}<small>/{L.of}</small></p>
+        <div aria-live="polite">
+          <h2>{L.head}</h2>
+          <p>{L.text}</p>
+        </div>
+        <button type="button" class="quit" onClick={onQuit}>やめる</button>
+      </header>
+      {L.cut && <div class="cut"><p>{L.cut}</p></div>}
+    </>
+  );
+}
+
 export function Play({ g, onMenu, onOver }: { g: Game; onMenu: () => void; onOver: () => void }) {
   stage = g.stage;
   useBump(useRef((f: () => void) => g.listen(f)).current);
@@ -504,14 +525,18 @@ export function Play({ g, onMenu, onOver }: { g: Game; onMenu: () => void; onOve
   const mates = g.disp.seats.map((_, i) => (i + Math.max(0, g.host.me)) % g.disp.n).filter((i) => i !== g.host.me);
   const t = g.mine();
   return (
-    <div class="play" ref={root}>
+    <div class={`play ${g.host.lock ? 'lesson' : ''}`} ref={root}>
       <div class="pins">
         {!g.pop && <Marks g={g} />}
         {g.disp.seats.map((_, i) => (g.bubbles.has(i) ? <Pinned key={`b${i}${g.bubbles.get(i)!.key}`} x={0} y={-106} seat={i} class="bubblepin"><div class={`bubble ${g.bubbles.get(i)!.loud ? 'loud' : ''}`}>{g.bubbles.get(i)!.text}</div></Pinned> : null))}
         {g.pop && <PopUp g={g} pop={g.pop} />}
       </div>
-      <Days g={g} onMenu={onMenu} onLog={() => setOpen('log')} />
-      <aside class="mates" data-pad>{mates.map((i) => <Mate key={i} g={g} i={i} onClick={() => setOpen(i)} />)}</aside>
+      {g.host.lock ? <Teach g={g} onQuit={onMenu} /> : (
+        <>
+          <Days g={g} onMenu={onMenu} onLog={() => setOpen('log')} />
+          <aside class="mates" data-pad>{mates.map((i) => <Mate key={i} g={g} i={i} onClick={() => setOpen(i)} />)}</aside>
+        </>
+      )}
       <Banner g={g} />
       {g.toast && <div class="toast" role="status" key={g.toast.key}>{g.toast.icon && <Icon n={g.toast.icon} size={20} />}{g.toast.text}</div>}
       <Tray g={g} ask={setOpen} />

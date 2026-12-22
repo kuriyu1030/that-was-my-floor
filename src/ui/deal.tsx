@@ -110,7 +110,9 @@ export function DealReply({ g, who, terms, ver, onLeave, pitch }: { g: Game; who
   const [pick, setPick] = useState<number[] | null>(auto);
   const loose = terms.want.cards.filter((k) => k === '?').length;
   const need = terms.want.cards.length;
-  const why = termsProblem(g.view, who, g.host.me, terms);
+  // 差し出された札は、相手の手札にあるものとして確かめる（人の手札は見えないので）。伏せた札には仮の番号を振る
+  const offer: Terms = { ...terms, give: { ...terms.give, cards: terms.give.cards.map((c, i) => ({ ...c, id: c.id < 0 ? 1000 + i : c.id })) } };
+  const why = termsProblem({ ...g.view, seats: g.view.seats.map((p, i) => (i === who ? { ...p, hand: offer.give.cards.map((c) => c.id) } : p)) }, who, g.host.me, offer);
   const short = !auto || me.water < terms.want.water || me.food < terms.want.food;
   // 「何でも1枚」に出す札は、自分で選び直せる
   const swap = (id: number): void => {
@@ -157,8 +159,8 @@ export function DealReply({ g, who, terms, ver, onLeave, pitch }: { g: Game; who
       )}
       <div class="acts">
         <Btn tone="shu" icon="check" off={short ? '足りないものがあります' : why} onClick={() => (short || why ? g.note(short ? '求められたものを持っていません' : why!) : void g.act({ c: 'agree', who, ver, cards: pick ?? [] }))}>応じる</Btn>
-        <Btn icon="deal" onClick={() => g.set({ m: 'deal', who, radio: -1, how: pitch ? 'open' : 'reply', from: terms })}>条件を変える</Btn>
-        <Btn icon="close" onClick={onLeave}>断る</Btn>
+        <Btn icon="deal" off={g.host.lock?.no} onClick={() => (g.host.lock ? g.note(g.host.lock.no) : g.set({ m: 'deal', who, radio: -1, how: pitch ? 'open' : 'reply', from: terms }))}>条件を変える</Btn>
+        <Btn icon="close" off={g.host.lock?.no} onClick={() => (g.host.lock ? g.note(g.host.lock.no) : onLeave())}>断る</Btn>
       </div>
     </Paper>
   );

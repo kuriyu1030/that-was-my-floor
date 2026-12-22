@@ -32,9 +32,11 @@ export function ResultSheet({ g, foot }: { g: Game; foot: ComponentChildren }) {
   const { lines, winners } = p.result;
   const order = [...lines].sort((a, b) => Number(winners.includes(b.seat)) - Number(winners.includes(a.seat)) || Number(b.saved) - Number(a.saved) || b.total - a.total);
   const mine = me >= 0 ? lines[me] : undefined;
+  const drill = !!g.host.lock;
   const head = !winners.length ? 'だれも、帰れなかった。' : winners.includes(me) ? (winners.length > 1 ? '帰れた。引き分け。' : '帰れた。いちばんで。') : mine?.saved ? '帰れた。' : mine ? '船は、行ってしまった。' : '船が出た。';
   return (
     <Paper title={head} wide class="result" foot={foot}>
+      {drill && <p class="after">これで、だいたい全部です。あとは、道具と取引と、恨みを買う間合いだけ。細かいことは「遊び方」に載っています。</p>}
       <ol class="ranks">
         {order.map((l) => {
           const s = g.view.seats[l.seat]!;
@@ -56,7 +58,7 @@ export function ResultSheet({ g, foot }: { g: Game; foot: ComponentChildren }) {
           );
         })}
       </ol>
-      <ul class="prizes">{(g.partial ? [] : prizes(g)).slice(0, 4).map((x) => <li key={x.text}><Head who={g.host.players[x.who]!.who} size={34} /><span>{x.text}</span></li>)}</ul>
+      <ul class="prizes">{(g.partial || drill ? [] : prizes(g)).slice(0, 4).map((x) => <li key={x.text}><Head who={g.host.players[x.who]!.who} size={34} /><span>{x.text}</span></li>)}</ul>
     </Paper>
   );
 }

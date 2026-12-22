@@ -118,7 +118,7 @@ export function Lobby({ net, onLeave, onBook }: { net: Net; onLeave: () => void;
             <div>
               <b><Flag i={i} />{s.name}</b>
               <small>{!s.on ? '席を外しています' : s.cpu ? 'CPU' : i === r.host ? '部屋の主' : i === r.me ? 'あなた' : ''}</small>
-              {i === r.me && <button type="button" class="swap" aria-expanded={face} onClick={() => { snd('tap'); setFace(!face); }}>{face ? '決まり' : '姿を替える'}</button>}
+              {i === r.me && <button type="button" class="reface" aria-expanded={face} onClick={() => { snd('tap'); setFace(!face); }}>{face ? '決まり' : '姿を替える'}</button>}
             </div>
             {boss && i !== r.me && <button type="button" class="out" aria-label={`${s.name}を外す`} onClick={() => { snd('tap'); net.up(s.cpu ? { t: 'cpu', on: false, seat: i, who: s.who } : { t: 'kick', seat: i, who: s.who }); }}><Icon n="close" size={16} /></button>}
           </li>

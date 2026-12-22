@@ -173,7 +173,7 @@ export class Game {
   /** もうすることがなければ、番を終える */
   private auto(): void {
     const t = this.mine();
-    if (!t || t.sub || t.step < 2 || this.opts.askEnd || t.pitches.length) return;
+    if (this.host.lock || !t || t.sub || t.step < 2 || this.opts.askEnd || t.pitches.length) return;
     // 取引の相手がいるうちは、勝手に終わらせない
     if (!this.why('deal') || !this.why('tool')) return;
     if (t.step === 2 && this.self.hand.length) return;
@@ -256,8 +256,8 @@ export class Game {
   robbed(seat: number, by: number, cell: number, near: boolean): void {
     const mine = seat === this.host.me;
     if (mine) {
-      this.yuka = { until: Date.now() + 7000, by, cell };
-      window.setTimeout(() => this.bump(), 7100);
+      this.yuka = { until: this.host.lock ? Infinity : Date.now() + 7000, by, cell };
+      if (!this.host.lock) window.setTimeout(() => this.bump(), 7100);
       this.bump();
     } else if (this.host.players[seat]?.cpu) {
       // どの端末でも、同じ人が同じことを言うように決める
@@ -323,6 +323,8 @@ export class Game {
     return this.view.seats[this.host.me]!;
   }
   set(m: Mode): void {
+    const L = this.host.lock;
+    if (L && m.m === 'card' && !L.acts.has('card')) { this.note(L.no); return; }
     this.mode = m;
     this.pop = null;
     if (m.m === 'aim' || m.m === 'harpoon') {
@@ -341,8 +343,14 @@ export class Game {
     this.set({ m: 'idle' });
   }
 
-  /** 盤の上で選べるマス */
+  /** 盤の上で選べるマス。練習の間は、台本にあるものだけ */
   targets(): Mark[] {
+    const L = this.host.lock;
+    if (!L) return this.options();
+    return this.options().filter((m) => L.cells.has(m.cell)).map((m): Mark => (m.kind !== 'both' ? m : L.acts.has('take') ? { ...m, kind: 'take', name: '取る' } : { ...m, kind: 'go', name: '歩く' }))
+      .filter((m) => (m.kind !== 'go' || L.acts.has('walk')) && (m.kind !== 'take' || L.acts.has('take')));
+  }
+  private options(): Mark[] {
     if (this.busy || !this.view || this.host.me < 0) return [];
     const v = this.view;
     const me = this.host.me;
@@ -497,6 +505,8 @@ export class Game {
 
   /** ボタンを押せない理由。押せるなら null */
   why(what: 'take' | 'float' | 'gather' | 'card' | 'deal' | 'tool'): string | null {
+    const L = this.host.lock;
+    if (L && !L.acts.has(what)) return L.no;
     const t = this.mine();
     if (!t) return '自分の番ではありません';
     if (t.sub) return '先に返事を待ちます';
@@ -523,6 +533,8 @@ export class Game {
     const k = KIND_OF[id]!;
     const v = this.view;
     const at = this.self.at;
+    const L = this.host.lock;
+    if (L && !L.acts.has('use')) return L.no;
     const off = this.why('card');
     if (off) return off;
     if (!canUse(k)) return isPlant(k) ? '床に置いて使います' : '使い道はありません';
@@ -539,13 +551,14 @@ export class Game {
     return this.why('card') ?? (seaBeside(this.view, this.self.at).length ? null : 'となりに海がありません');
   }
   scrapWhy(): string | null {
+    if (this.host.lock) return this.host.lock.no;
     return this.layWhy() ?? (canFloat(this.view) ? null : supply(this.view) ? '最終日は海が荒れて、浮かべられません' : '箱の山がありません');
   }
   /** 手番でないとき、話を持ちかけられる相手か */
   pitchTo(): number | null {
     const p = this.view?.phase;
     const me = this.host.me;
-    if (this.busy || me < 0 || p?.t !== 'turn' || p.sub || p.seat === me) return null;
+    if (this.busy || this.host.lock || me < 0 || p?.t !== 'turn' || p.sub || p.seat === me) return null;
     return sameIsle(this.view, me, p.seat) && !p.dealt.includes(me) ? p.seat : null;
   }
   loose(cell: number): boolean {

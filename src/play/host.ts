@@ -7,12 +7,15 @@ import type { Cmd, Ev } from '../rules/flow.ts';
 import { look, lookEv } from '../rules/look.ts';
 import { create } from '../rules/state.ts';
 import type { Rule, State } from '../rules/state.ts';
+import type { Lock } from './lesson.ts';
 
 export interface Player { name: string; who: number; cpu: boolean; on: boolean }
 export interface Push { evs: Ev[]; view: State }
 export interface Host {
   readonly me: number;
   players: Player[];
+  /** 練習のときだけ: いま押してよいもの */
+  readonly lock?: Lock;
   /** 出来事が届いたとき */
   onPush: (p: Push) => void;
   onSay: (seat: number, line: number) => void;
