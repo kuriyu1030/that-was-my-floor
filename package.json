@@ -1,0 +1,31 @@
+{
+  "name": "that-was-my-floor",
+  "private": true,
+  "version": "0.1.0",
+  "description": "海に浮かぶ箱を足場にして、迎えの船を待つ、2〜4人のボードゲーム",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p worker/tsconfig.json --noEmit",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm test && npm run build"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "subset-font": "^2.10.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.176.2"
+  },
+  "dependencies": {
+    "preact": "^11.3.0"
+  }
+}
