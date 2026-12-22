@@ -4,9 +4,11 @@ import { chromium } from 'playwright';
 import type { Page } from 'playwright';
 import { decide } from '../src/cpu/brain.ts';
 import { FOLK } from '../src/cpu/folk.ts';
+import { recall, skies } from '../src/play/past.ts';
 import { around, island } from '../src/rules/grid.ts';
 import { waiting } from '../src/rules/can.ts';
 import { apply, fill, start } from '../src/rules/flow.ts';
+import type { Ev } from '../src/rules/flow.ts';
 import { SIX } from '../src/rules/house.ts';
 import { look } from '../src/rules/look.ts';
 import { create, next, seedRng } from '../src/rules/state.ts';
@@ -15,26 +17,28 @@ import type { State } from '../src/rules/state.ts';
 const url = process.argv[2] ?? 'http://localhost:5173/';
 const cast = [0, 5, 6, 1];
 
+/** 対局の途中と、そこまでの出来事 */
+interface Scene { s: State; past: Ev[] }
 /** CPUどうしの対局から、いちばん見栄えのする場面を選ぶ。score が0なら使わない */
-const games: State[][] = Array.from({ length: 60 }, (_, k) => {
+const games: Scene[][] = Array.from({ length: 60 }, (_, k) => {
   const s = create({ n: 4, rule: SIX, seed: `card-${k}` });
   const rng = seedRng(`card-cpu-${k}`);
   const rnd = (): number => next(rng);
-  const out: State[] = [];
-  start(s);
+  const out: Scene[] = [];
+  let past = recall([], start(s));
   while (s.phase.t !== 'over') {
-    if (s.phase.t === 'turn' && (s.phase.seat === 0 || s.phase.sub)) out.push(structuredClone(s));
+    if (s.phase.t === 'turn' && (s.phase.seat === 0 || s.phase.sub)) out.push({ s: structuredClone(s), past });
     const seat = waiting(s)[0]!;
-    apply(s, seat, decide(look(s, seat), seat, rnd, FOLK[cast[seat]!]!.nature));
+    past = recall(past, apply(s, seat, decide(look(s, seat), seat, rnd, FOLK[cast[seat]!]!.nature)));
   }
   return out;
 });
-function find(score: (s: State) => number): State {
-  let best: State | null = null;
+function find(score: (s: State, skies: number) => number): Scene {
+  let best: Scene | null = null;
   let top = 0;
-  for (const s of games.flat()) {
-    const n = score(s);
-    if (n > top) { top = n; best = s; }
+  for (const x of games.flat()) {
+    const n = score(x.s, skies(x.past).length);
+    if (n > top) { top = n; best = x; }
   }
   if (!best) throw new Error('見つかりません');
   return best;
@@ -46,16 +50,16 @@ const apart = (s: State): boolean => s.seats.every((p, i) => s.seats.every((q, k
 const open = (s: State): number => Object.values(s.floors).filter((f) => f.up && f.t === 'C').length;
 
 const b = await chromium.launch({ args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
-async function shoot(name: string, w: number, h: number, k: number, s: State | null, after?: (p: Page) => Promise<void>): Promise<void> {
+async function shoot(name: string, w: number, h: number, k: number, scene: Scene | null, after?: (p: Page) => Promise<void>): Promise<void> {
   const c = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: k, locale: 'ja-JP', hasTouch: w < h, isMobile: w < h });
   const p = await c.newPage();
-  if (s) {
-    const keep = { s, me: 0, when: Date.now(), players: cast.map((who, i) => ({ name: FOLK[who]!.name, who, cpu: i > 0, on: true })) };
+  if (scene) {
+    const keep = { ...scene, me: 0, when: Date.now(), players: cast.map((who, i) => ({ name: FOLK[who]!.name, who, cpu: i > 0, on: true })) };
     await p.addInitScript((x) => localStorage.setItem('yuka.solo', x), JSON.stringify(keep));
   }
   await p.goto(url);
   await p.getByRole('button', { name: 'ひとりで遊ぶ' }).waitFor({ timeout: 30_000 });
-  if (s) await p.getByRole('button', { name: '続きから' }).click();
+  if (scene) await p.getByRole('button', { name: '続きから' }).click();
   await after?.(p);
   await p.waitForTimeout(2200);
   // 撮る前に話しかけられたら、開き直す
@@ -76,7 +80,8 @@ const talk = find((s) => {
   const can = fill(s.seats[0]!.hand, want) && s.seats[0]!.water >= want.water && s.seats[0]!.food >= want.food;
   return can && give.cards.length && want.cards.length && give.cards.every((c) => c.up) ? 20 + size(s) + open(s) : 0;
 });
-const wide = find((s) => (mine(s) && apart(s) && s.day === 5 && crowd(s) >= 2 && crowd(s) < 4 ? size(s) + open(s) * 2 + s.seats[0]!.hand.length * 3 : 0));
+// 今日の天気が、2枚重なっている日
+const wide = find((s, skies) => (mine(s) && apart(s) && s.day >= 3 && s.day <= 5 && skies === 2 && crowd(s) >= 2 && crowd(s) < 4 ? size(s) + open(s) * 2 + s.seats[0]!.hand.length * 3 : 0));
 await Promise.all([
   shoot('card', 1200, 630, 1, null, async (p) => {
     await p.addStyleTag({ content: '.title nav { visibility: hidden; } .title h1 { width: 500px !important; left: 52px !important; top: 118px !important; }' });
