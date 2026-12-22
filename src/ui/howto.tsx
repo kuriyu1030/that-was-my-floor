@@ -9,7 +9,7 @@ import type { Rule, State } from '../rules/state.ts';
 import { Btn, Paper, Pic, SkyPic, Tile, ToolPic } from './parts.tsx';
 
 /** 盤の見分け方 */
-const FLOORS: [string, string, Kind?][] = [['shut0', '伏せた箱'], ['bare0', '札の床'], ['bare1', '施設', 'R'], ['port', '港'], ['sos', 'SOS']];
+const FLOORS: [string, string, Kind?][] = [['shut0', '伏せた箱'], ['bare1', '施設', 'R'], ['port', '港'], ['sos', 'SOS']];
 const TABS = [['flow', '流れ'], ['cards', '札'], ['more', '道具と天気']] as const;
 
 /** now は、対局中ならいまの局面。山と捨て札の数を見せる */

@@ -6,7 +6,7 @@ import type { Kind, Tool, Weather } from './cards.ts';
 import { TOOLS } from './cards.ts';
 import { SOS, around, dist, island, islands } from './grid.ts';
 import {
-  GAUGE_MAX, HAND_MAX, boatCells, boxesOn, canDive, canFloat, cannonCells, craneSeats, dealSeats,
+  GAUGE_MAX, HAND_MAX, boatCells, boxesOn, canDive, canFloat, canLay, cannonCells, craneSeats, dealSeats,
   driftCells, harpoonCells, hasPort, hookCells, kindOf, linkedToSos, loose, plantCells, radioSeats,
   sameIsle, seaBeside, snareSeats, stormCells, supply, takeable, toolAlive, walkable,
 } from './can.ts';
@@ -511,7 +511,7 @@ function inTurn(s: State, ev: Ev[], seat: number, cmd: Cmd): Ev[] {
     }
     case 'float': {
       if (t.step > 1) return no('この番の行動はもう終わりました');
-      if (!s.rule.floatLast && s.day === s.rule.days) return no('最終日は海が荒れて、箱を浮かべられません');
+      if (!s.rule.floatLast && s.day === s.rule.days) return no('最後の日は海が荒れて、箱を浮かべられません。手札をばらせば、橋は架けられます');
       if (!canFloat(s)) return no('もう箱がありません');
       const sea = seaBeside(s, me.at);
       if (cmd.at.length < 1 || cmd.at.length > 2 || new Set(cmd.at).size !== cmd.at.length) return no('1か所か2か所を選びます');
@@ -540,6 +540,7 @@ function inTurn(s: State, ev: Ev[], seat: number, cmd: Cmd): Ev[] {
     case 'lay': {
       if (t.step > 2) return no('この番の手札はもう使いました');
       if (!has(me.hand, cmd.card)) return no('その札を持っていません');
+      if (!canLay(s, KIND_OF[cmd.card]!)) return no('床として置けるのは、施設の札だけです');
       if (!seaBeside(s, me.at).includes(cmd.at)) return no('となりの海に置きます');
       lose(me, cmd.card);
       ev.push({ e: 'lay', seat, at: cmd.at, kind: KIND_OF[cmd.card]! });
@@ -554,7 +555,6 @@ function inTurn(s: State, ev: Ev[], seat: number, cmd: Cmd): Ev[] {
       if (!sea.length) return no('となりに海がありません');
       if (!supply(s)) return no('山に札がありません');
       if (s.rule.scrap === 'boxes') {
-        if (!s.rule.floatLast && s.day === s.rule.days) return no('最終日は海が荒れて、箱を浮かべられません');
         const to = cmd.at ?? [];
         if (to.length < 1 || to.length > 2 || new Set(to).size !== to.length || to.some((c) => !sea.includes(c))) return no('となりの海を、1か所か2か所選びます');
         lose(me, cmd.card);
@@ -622,7 +622,7 @@ function use(s: State, ev: Ev[], t: Turn, cmd: { card: number; at?: number; who?
   if (t.step > 2) return no('この番の手札はもう使いました');
   if (!has(me.hand, cmd.card)) return no('その札を持っていません');
   const k = KIND_OF[cmd.card]!;
-  if (!canUse(k)) return no('この札は使えません。床として置くことはできます');
+  if (!canUse(k)) return no('この札は使えません');
   const spend = (): void => {
     lose(me, cmd.card);
     s.pile.push(cmd.card);

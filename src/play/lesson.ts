@@ -55,9 +55,9 @@ function script(mate: string): Step[] {
       ok: (c) => (c.c === 'take' ? null : 'となりの箱を取ってみてください'),
     },
     {
-      t: 'you', head: '終える', acts: ['end'],
-      text: '中身は金塊でした。持って帰れば3点。「取る」のような行動は、1回の番に1つだけ。「終える」を押すと、次の人の番になります。',
-      ok: (c) => (c.c === 'end' ? null : '下の「終える」を押してください'),
+      t: 'you', head: '手札', acts: ['end'],
+      text: '中身は金塊でした。持って帰れば3点。行動のあとは、手札を1枚だけ使えます。金塊はとっておいて、「使わずに終える」を押してください。',
+      ok: (c) => (c.c === 'end' ? null : '下の「使わずに終える」を押してください'),
     },
     {
       t: 'they',
@@ -86,7 +86,7 @@ function script(mate: string): Step[] {
     {
       t: 'you', head: '番の終わり', acts: ['end'],
       text: 'つながりました。水と食料は、毎日の夕方に1つずつ減ります。足りないと疲れて、点が引かれます。「水をくむ」「魚をとる」も行動のひとつです。',
-      ok: (c) => (c.c === 'end' ? null : '下の「終える」を押してください'),
+      ok: (c) => (c.c === 'end' ? null : '下の「使わずに終える」を押してください'),
     },
     {
       t: 'you', head: '嵐', acts: ['storm'], cells: [N, GAP, GOLD, at(-1, -2), at(0, 1), at(1, 1)],
@@ -95,14 +95,14 @@ function script(mate: string): Step[] {
     },
     { t: 'cut', text: 'それから、いろいろあって。', set: lastDay },
     {
-      t: 'you', head: '最後の日', acts: ['card', 'lay'], cells: [GAP],
-      text: '最後の日は、もう箱を浮かべられません。橋は、手札で架けます。点にならない缶詰を押して「床として置く」。',
-      ok: (c) => (c.c !== 'lay' ? '手札の缶詰を押してください' : KIND_OF[c.card] === 'F' ? null : 'それは3点の札です。缶詰にしておきましょう'),
+      t: 'you', head: '最後の日', acts: ['card', 'scrap'], cells: [GAP],
+      text: '最後の日は海が荒れて、「浮かべる」はできません。橋は、手札をばらして架けます。点にならない缶詰を押して「箱2つにばらす」。',
+      ok: (c) => (c.c !== 'scrap' ? '手札の缶詰を押してください' : KIND_OF[c.card] === 'F' ? null : 'それは3点の札です。缶詰にしておきましょう'),
     },
     {
       t: 'you', head: '帰る', acts: ['end'],
       text: 'SOSまでつながりました。このまま番を終えれば、船に乗れます。',
-      ok: (c) => (c.c === 'end' ? null : '下の「終える」を押してください'),
+      ok: (c) => (c.c === 'end' ? null : '下の「番を終える」を押してください'),
     },
   ];
 }
@@ -131,7 +131,7 @@ function lastDay(s: State): void {
   };
   Object.assign(s.seats[0]!, { at: N, water: 2, food: 2, tired: 0, hand: [card('G'), card('B'), card('F')], shown: [card('B')], wish: 'B', turns: 11 });
   Object.assign(s.seats[1]!, { at: at(0, 2), water: 1, food: 1, tired: 1, hand: [card('W', 4)], shown: [], booked: 'no', turns: 12 });
-  s.phase = { t: 'turn', half: 1, i: 1, seat: 0, step: 0, from: N, net: false, dealt: [], sub: null, pitches: [], refused: [] };
+  s.phase = { t: 'turn', half: 1, i: 1, seat: 0, step: 2, from: N, net: false, dealt: [], sub: null, pitches: [], refused: [] };
 }
 
 const NONE: ReadonlySet<never> = new Set();

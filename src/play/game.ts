@@ -5,7 +5,7 @@ import type { Folk } from '../cpu/folk.ts';
 import { KIND_OF, canUse, isPlant } from '../rules/cards.ts';
 import type { Kind, Weather } from '../rules/cards.ts';
 import {
-  boatCells, boxesOn, canDive, canFloat, cannonCells, craneSeats, dealSeats, driftCells, harpoonCells, hookCells,
+  boatCells, boxesOn, canDive, canFloat, canLay, cannonCells, craneSeats, dealSeats, driftCells, harpoonCells, hookCells,
   linkedToSos, loose, plantCells, radioSeats, sameIsle, seaBeside, snareSeats, stormCells, supper, supply, takeable, toolAlive, waiting, walkable,
 } from '../rules/can.ts';
 import { weary } from '../rules/flow.ts';
@@ -25,6 +25,7 @@ import type { Cast } from './words.ts';
 export type Mode =
   | { m: 'idle' }
   | { m: 'take' }
+  | { m: 'gather'; what: 'water' | 'food' }
   | { m: 'float'; cells: number[] }
   | { m: 'card'; id: number }
   | { m: 'aim'; id: number; how: 'use' | 'lay' | 'scrap'; cells: number[] }
@@ -32,8 +33,10 @@ export type Mode =
   | { m: 'harpoon' }
   | { m: 'deal'; who: number; radio: number; how: 'open' | 'pitch' | 'reply'; from?: Terms };
 
+/** 自分の番の段階。1=歩く 2=行動 3=手札か道具 4=あとは終えるだけ */
+export type Leg = 1 | 2 | 3 | 4;
 /** who は、床ではなく人をねらうとき */
-export interface Mark { cell: number; kind: 'go' | 'take' | 'both' | 'sea' | 'aim' | 'wash'; name: string; on?: boolean; who?: number }
+export interface Mark { cell: number; kind: 'go' | 'take' | 'sea' | 'aim' | 'wash'; name: string; on?: boolean; who?: number }
 export interface Choice { label: string; icon?: string; run: () => void; tone?: 'shu' | 'yama' | 'kami' | 'ai'; note?: string }
 export interface Pop { cell: number; title: string; lines: string[]; warn?: string; choices: Choice[] }
 export type Banner =
@@ -42,8 +45,8 @@ export type Banner =
   | { t: 'dusk' }
   | { t: 'die'; n: number; seats: number[] };
 
-/** pace は、見せる速さ（0=ゆっくり、1=ふつう、2=はやい） */
-export interface Options { pace: 0 | 1 | 2; askEnd: boolean }
+/** pace は、見せる速さ（0=ゆっくり、1=ふつう、2=はやい）。autoEnd は、することがなくなった番を自動で終えるか */
+export interface Options { pace: 0 | 1 | 2; autoEnd: boolean }
 /** 通し確認のときだけ速める */
 export const SPEED = import.meta.env.DEV ? Number(new URLSearchParams(location.search).get('fast') ?? 1) : 1;
 
@@ -103,6 +106,10 @@ export class Game {
   private lull = 0;
   private wasFloors: State['floors'] = {};
   private dead = false;
+  /** 押して進めた段階。まだ手は打っていないので、戻れる */
+  private gate: { at: string; leg: number } | null = null;
+  /** 見せている間は、段階の札が先に動かないように、直前の段階を覚えておく */
+  private was: { turn: string; leg: Leg } = { turn: '', leg: 1 };
 
   constructor(stage: Stage, host: Host, opts: Options) {
     this.stage = stage;
@@ -334,16 +341,13 @@ export class Game {
     music(p === 'night' ? 'storm' : this.disp.day === this.disp.rule.days ? 'last' : 'day');
     ambience(p === 'night' ? 'rain' : 'sea');
   }
-  /** もうすることがなければ、番を終える */
+  /** 設定で選んでいれば、することのなくなった番を終える。ふだんは、自分で押すまで終わらない */
   private auto(): void {
     const t = this.mine();
-    if (this.host.lock || !t || t.sub || t.step < 2 || this.opts.askEnd || t.pitches.length) return;
-    // 取引の相手がいるうちは、勝手に終わらせない
-    if (!this.why('deal') || !this.why('tool')) return;
-    if (t.step === 2 && this.self.hand.length) return;
+    if (!this.opts.autoEnd || this.host.lock || !t || t.sub || t.pitches.length || this.leg() < 4 || !this.why('deal')) return;
     const at = this.view;
     void this.stage.tw.wait(1000).then(() => {
-      if (this.view === at && !this.busy && this.mode.m === 'idle') void this.act({ c: 'end' });
+      if (this.view === at && !this.busy && this.mode.m === 'idle' && this.leg() === 4) void this.act({ c: 'end' });
     });
   }
 
@@ -459,6 +463,7 @@ export class Game {
     // 話を持ちかけるのは、相手が動いている最中でもよい
     if (this.flight || (this.busy && !(this.ready && cmd.c === 'pitch'))) return;
     this.pop = null;
+    if (cmd.c === 'walk') this.gate = null;
     // 条件を組んだ紙は、通ってからたたむ。断られたら、続きから直せる
     if (this.mode.m !== 'deal') this.mode = { m: 'idle' };
     this.stage.extra = [];
@@ -491,14 +496,54 @@ export class Game {
   get self() {
     return this.view.seats[this.host.me]!;
   }
+  /** いま選ぶ段階。前の段階を済ませるか、飛ばすかしないと、次は選べない */
+  leg(): Leg {
+    const p = this.view.phase;
+    if (p.t !== 'turn') return 4;
+    const turn = [this.view.day, p.half, p.i].join();
+    const t = this.mine();
+    if (!t || t.sub) return this.was.turn === turn ? this.was.leg : 1;
+    const L = this.host.lock;
+    const open = (n: number): boolean => (n === 1 ? t.step < 2 && walkable(this.view, this.host.me).size > 0 : n === 2 ? t.step < 2 : t.step < 3 && this.playable());
+    let leg = this.gate?.at === turn + t.step ? this.gate.leg : t.step > 1 ? 3 : (L?.acts.size ? L.acts.has('walk') : !t.step) ? 1 : 2;
+    while (leg < 4 && !open(leg)) leg++;
+    this.was = { turn, leg: leg as Leg };
+    return this.was.leg;
+  }
+  /** 手札か道具の中に、いま使える物があるか */
+  private playable(): boolean {
+    const { hand } = this.self;
+    return this.why('tool') === null || (this.host.lock ? hand.length > 0 : hand.some((id) => this.can(id)));
+  }
+  /** その札に、いまできることがあるか */
+  can(id: number): boolean {
+    return !this.useWhy(id) || !this.layWhy(id) || !this.scrapWhy();
+  }
+  /** 歩かない、行動しない。画面の上だけのことなので、次の手を打つまでは戻れる */
+  pass(): void {
+    const leg = this.leg();
+    if (this.mine() && leg < 3) this.jump(leg + 1);
+  }
+  canBack(to: 1 | 2): boolean {
+    const t = this.mine();
+    return !!t && !this.host.lock && t.step < 2 && this.leg() > to && (to > 1 || walkable(this.view, this.host.me).size > 0);
+  }
+  back(to: 1 | 2): void {
+    if (this.canBack(to)) this.jump(to);
+  }
+  private jump(leg: number): void {
+    this.gate = { at: this.was.turn + this.mine()!.step, leg };
+    this.set({ m: 'idle' });
+  }
   set(m: Mode): void {
     const L = this.host.lock;
     if (L && m.m === 'card' && !L.acts.has('card')) { this.note(L.no); return; }
     this.mode = m;
     this.pop = null;
-    if (m.m === 'aim' || m.m === 'harpoon') {
+    // 選べるマスが1つなら、押したことにして確かめに進む
+    if (m.m === 'take' || (m.m === 'aim' && m.how !== 'scrap')) {
       const t = this.targets();
-      if (t.length === 1 && m.m === 'aim' && m.how !== 'scrap') this.tap(t[0]!.cell);
+      if (t.length === 1) this.tap(t[0]!.cell);
     }
     this.room();
     this.bump();
@@ -515,9 +560,7 @@ export class Game {
   /** 盤の上で選べるマス。練習の間は、台本にあるものだけ */
   targets(): Mark[] {
     const L = this.host.lock;
-    if (!L) return this.options();
-    return this.options().filter((m) => L.cells.has(m.cell)).map((m): Mark => (m.kind !== 'both' ? m : L.acts.has('take') ? { ...m, kind: 'take', name: '取る' } : { ...m, kind: 'go', name: '歩く' }))
-      .filter((m) => (m.kind !== 'go' || L.acts.has('walk')) && (m.kind !== 'take' || L.acts.has('take')));
+    return L ? this.options().filter((m) => L.cells.has(m.cell) && (m.kind !== 'go' || L.acts.has('walk')) && (m.kind !== 'take' || L.acts.has('take'))) : this.options();
   }
   private options(): Mark[] {
     if (this.busy || !this.view || this.host.me < 0) return [];
@@ -546,19 +589,9 @@ export class Game {
       if (k === 'A') return snareSeats(v, me).map((i) => ({ cell: v.seats[i]!.at, kind: 'aim', name: `${this.name(i)}に投げる`, who: i }));
       return [];
     }
-    const grab = new Set(t.step < 2 ? takeable(v, this.self.at) : []);
-    if (m.m === 'take') return mk(grab, 'take', '取る');
-    if (m.m !== 'idle') return [];
-    const out: Mark[] = [];
-    const go = t.step === 0 || (t.step === 1 && !t.dealt.length) ? this.reach(t) : new Set<number>();
-    for (const c of go) out.push({ cell: c, kind: grab.has(c) ? 'both' : 'go', name: grab.has(c) ? '歩くか取る' : '歩く' });
-    for (const c of grab) if (!go.has(c)) out.push({ cell: c, kind: 'take', name: '取る' });
-    return out;
-  }
-  private reach(t: Turn): Set<number> {
-    if (t.net) return new Set();
-    const w = walkable(this.view, this.host.me);
-    return new Set([...w.keys()].filter((c) => c !== this.self.at));
+    const leg = m.m === 'idle' || m.m === 'take' ? this.leg() : 0;
+    if (leg === 1) return mk([...walkable(v, me).keys()].filter((c) => c !== this.self.at), 'go', '歩く');
+    return leg === 2 ? mk(takeable(v, this.self.at), 'take', '取る') : [];
   }
 
   /** 盤のマスが押された */
@@ -618,17 +651,9 @@ export class Game {
       pop(this.what(cell), KIND[k].do ?? '使う', { c: 'use', card: m.id, at: cell }, { icon: k === 'B' ? 'foot' : k === 'X' ? 'storm' : 'take', ...(w ? { warn: w } : {}) });
       return;
     }
-    const can = hit.kind;
-    if (can === 'go') { void this.act({ c: 'walk', to: cell }); return; }
+    if (hit.kind === 'go') { void this.act({ c: 'walk', to: cell }); return; }
     const w = this.warn(cell);
-    this.pop = {
-      cell, title: this.what(cell), lines: this.inside(cell) ? this.about(cell) : [], ...(w ? { warn: w } : {}),
-      choices: [
-        ...(can === 'both' ? [{ label: '歩く', icon: 'foot', tone: 'kami' as const, run: () => void this.act({ c: 'walk', to: cell }) }] : []),
-        { label: '取る', icon: 'take', tone: 'shu', run: () => void this.act({ c: 'take', at: cell }) },
-      ],
-    };
-    this.bump();
+    pop(this.what(cell), '取る', { c: 'take', at: cell }, { icon: 'take', lines: this.inside(cell) ? this.about(cell) : [], ...(w ? { warn: w } : {}) });
   }
   /** その札の値打ちをひとことで */
   gist(k: Kind): string {
@@ -657,11 +682,14 @@ export class Game {
   private inspect(cell: number): void {
     const f = this.view.floors[cell];
     const t = this.mine();
+    const leg = t && !t.sub && !this.host.lock ? this.leg() : 0;
     if (!f) {
-      if (t && !t.sub && t.step < 2 && canFloat(this.view) && seaBeside(this.view, this.self.at).includes(cell)) {
+      this.pop = null;
+      if (leg && leg < 3 && canFloat(this.view) && seaBeside(this.view, this.self.at).includes(cell)) {
         snd('tap');
-        this.pop = { cell, title: '海', lines: [], choices: [{ label: '箱を浮かべる', icon: 'float', tone: 'shu', run: () => this.set({ m: 'float', cells: [cell] }) }] };
-      } else this.pop = null;
+        this.pop = leg === 1 ? { cell, title: '海', lines: ['箱を浮かべるのは、次の「行動」で。'], choices: [] }
+          : { cell, title: '海', lines: [], choices: [{ label: '箱を浮かべる', icon: 'float', tone: 'shu', run: () => this.set({ m: 'float', cells: [cell] }) }] };
+      }
       this.bump();
       return;
     }
@@ -669,7 +697,7 @@ export class Game {
     const who = this.view.seats.flatMap((p, i) => (p.at === cell ? [i] : []));
     const lines = f.t === 'S' ? ['帰りの船が着く床。はずせません。'] : f.t === 'P' ? ['はずせない床。朝、この島に人がいれば、箱が流れ着きます。'] : this.about(cell);
     if (who.length) lines.push(`${who.map((i) => this.name(i)).join('と')}が乗っています。`);
-    this.pop = { cell, title: this.what(cell), lines, choices: [] };
+    this.pop = { cell, title: this.what(cell), lines, choices: leg === 1 && cell === this.self.at ? [{ label: '歩かない', icon: 'next', run: () => this.pass() }] : [] };
     this.bump();
   }
   /** 床がなくなると困ることを、先に知らせる */
@@ -715,7 +743,7 @@ export class Game {
     }
     if (t.step > 1) return t.step > 2 ? '手札や道具のあとに、行動はできません' : 'この番の行動は終わりました';
     if (what === 'take') return takeable(v, this.self.at).length ? null : 'となりに、取れる箱がありません';
-    if (what === 'float') return !canFloat(v) ? (supply(v) ? '最終日は海が荒れて、浮かべられません' : '箱の山がありません') : seaBeside(v, this.self.at).length ? null : 'となりに海がありません';
+    if (what === 'float') return !canFloat(v) ? (supply(v) ? '最後の日は海が荒れて、浮かべられません。手札をばらせば、橋にできます' : '箱の山がありません') : seaBeside(v, this.self.at).length ? null : 'となりに海がありません';
     return null;
   }
   /** 札の使い道が、いまあるか */
@@ -727,7 +755,7 @@ export class Game {
     if (L && !L.acts.has('use')) return L.no;
     const off = this.why('card');
     if (off) return off;
-    if (!canUse(k)) return isPlant(k) ? '床に置いて使います' : '使い道はありません';
+    if (!canUse(k)) return isPlant(k) ? '床として置いて使います' : '使い道はありません';
     if (k === 'W') return this.self.water < 3 ? null : '水はもういっぱいです';
     if (k === 'F') return this.self.food < 3 ? null : '食料はもういっぱいです';
     if (k === 'X') return cannonCells(v, at).length ? null : '届く床がありません';
@@ -739,12 +767,22 @@ export class Game {
     if (!far.length) return '離れた島に、だれもいません';
     return t && far.some((i) => !weary(t, i)) ? null : 'この番は、もう話を聞いてもらえません';
   }
-  layWhy(): string | null {
-    return this.why('card') ?? (seaBeside(this.view, this.self.at).length ? null : 'となりに海がありません');
+  /** 床として置けるのは、施設の札だけ */
+  layable(id: number): boolean {
+    return canLay(this.view, KIND_OF[id]!);
+  }
+  layWhy(id: number): string | null {
+    const L = this.host.lock;
+    if (L && !L.acts.has('lay')) return L.no;
+    return this.why('card') ?? (!this.layable(id) ? '床として置けるのは、施設の札だけです' : this.shore());
   }
   scrapWhy(): string | null {
-    if (this.host.lock) return this.host.lock.no;
-    return this.layWhy() ?? (canFloat(this.view) ? null : supply(this.view) ? '最終日は海が荒れて、浮かべられません' : '箱の山がありません');
+    const L = this.host.lock;
+    if (L && !L.acts.has('scrap')) return L.no;
+    return this.why('card') ?? this.shore() ?? (supply(this.view) ? null : '箱の山がありません');
+  }
+  private shore(): string | null {
+    return seaBeside(this.view, this.self.at).length ? null : 'となりに海がありません';
   }
   /** 手番でないとき、話を持ちかけられる相手。いなければ null */
   private partner(v: State): number | null {

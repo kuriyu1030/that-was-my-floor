@@ -1,11 +1,14 @@
 // 対局の画面
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
-import { KIND_OF } from '../rules/cards.ts';
+import { snd } from '../audio/sound.ts';
+import { KIND_OF, isPlant } from '../rules/cards.ts';
 import type { Kind, Tool } from '../rules/cards.ts';
-import { HAND_MAX, craneSeats, dealSeats, hasPort, radioSeats, supply, toolAlive, turnOf, waiting } from '../rules/can.ts';
+import { GAUGE_MAX, HAND_MAX, craneSeats, dealSeats, hasPort, radioSeats, sameIsle, supply, toolAlive, turnOf, waiting } from '../rules/can.ts';
 import { weary, worth } from '../rules/flow.ts';
-import type { Game, Mark, Pop } from '../play/game.ts';
+import type { State } from '../rules/state.ts';
+import { SPEED } from '../play/game.ts';
+import type { Game, Leg, Mark, Pop } from '../play/game.ts';
 import { whenOf } from '../play/past.ts';
 import { KIND, SAY, SKY_NAME, TOOL } from '../play/words.ts';
 import type { Cast } from '../play/words.ts';
@@ -75,7 +78,7 @@ function Pinned({ x, y, seat, scale, gap = 0, class: c, children }: { x: number;
   return <div class={`pin ${c}`} ref={ref}>{children}</div>;
 }
 
-const MARK_ICON: Record<Mark['kind'], string> = { go: 'foot', take: 'take', both: 'take', sea: 'float', aim: 'aim', wash: 'storm' };
+const MARK_ICON: Record<Mark['kind'], string> = { go: 'foot', take: 'take', sea: 'float', aim: 'aim', wash: 'storm' };
 function Marks({ g }: { g: Game }) {
   const list = g.targets();
   // すぐ下に人が立っているマスは、頭と重ならないよう印を上へ寄せる
@@ -175,7 +178,6 @@ function hint(g: Game): string {
   const me = g.host.me;
   if (!v) return '';
   const p = v.phase;
-  const m = g.mode;
   if (p.t === 'over') return '';
   if (me < 0) return p.t === 'turn' ? `${g.name(p.seat)}の番。` : '見物しています。';
   const wait = (list: number[]): string => {
@@ -204,32 +206,107 @@ function hint(g: Game): string {
     const who = u.t === 'crane' && !u.mine ? u.who : t.seat;
     return who === me ? '荷を1つ選んでください。' : `${g.name(who)}が荷を選んでいます。`;
   }
-  if (t.seat !== me) return `${g.name(t.seat)}の番。${g.host.players[t.seat]?.on ? '' : '席を外しています。'}`;
+  return t.seat === me ? lead(g, g.leg()) : `${g.name(t.seat)}の番。${g.host.players[t.seat]?.on ? '' : '席を外しています。'}`;
+}
+/** 自分の番の、段階ごとの案内 */
+function lead(g: Game, leg: Leg): string {
+  const v = g.view;
+  const t = v.phase;
+  const m = g.mode;
+  if (t.t !== 'turn') return '';
   const max = Math.min(2, supply(v));
   if (m.m === 'take') return '取る箱を押してください。';
+  if (m.m === 'gather') return `${m.what === 'water' ? '水をくむ' : '魚をとる'}と、この番の行動は終わりです。`;
   if (m.m === 'float' || (m.m === 'aim' && m.how === 'scrap')) return m.cells.length ? 'よければ、下の赤いボタンを。' : `浮かべる場所を${max > 1 ? `、${max}つまで` : '1つ'}押してください。`;
   if (m.m === 'harpoon') return '銛を撃つ床を押してください。';
   if (m.m === 'aim') return m.how === 'use' ? AIM[KIND_OF[m.id]!] ?? '使う先を押してください。' : '置く場所を押してください。';
-  if (t.net && t.step < 2) return '網がからまって、この番は歩けません。';
-  if (v.day === v.rule.days && t.half === 1) return !g.home() ? 'SOSとつながっていません。このままでは帰れません。' : g.worn() ? 'つながっていますが、夕食のあと疲れが2つになり、船に乗れません。' : 'SOSとつながっています。このまま終えれば帰れます。';
-  if (v.day === v.rule.mail && t.half === 1 && t.step >= 2) return g.home() ? '番の終わりに、船へ札を1枚預けられます。' : 'SOSとつなげば、船へ札を1枚預けられます。';
-  if (t.step === 0) return '床を押すと歩けます。行動は、下から1つ。';
-  if (t.step === 1) return t.dealt.length || t.net ? '行動を、下から1つ。' : '行動を、下から1つ。歩き直しもできます。';
-  if (t.step === 2) return '手札を1枚使えます。使わないなら「終える」。';
-  return g.why('deal') ? 'この番は、ここまで。' : 'あとは、取引だけできます。';
+  // 帰れるか、船便に間に合うかは、どの段階でも先に知らせる
+  if (v.day === v.rule.days && t.half === 1) return !g.home() ? 'SOSとつながっていません。このままでは帰れません。' : g.worn() ? 'つながっていますが、夕食で疲れが2つになり、船に乗れません。' : 'SOSとつながっています。このまま終えれば帰れます。';
+  if (v.day === v.rule.mail && t.half === 1 && leg > 1) return g.home() ? '番の終わりに、船へ札を1枚預けられます。' : 'SOSとつなげば、船へ札を1枚預けられます。';
+  if (leg === 1) return '2マスまで歩けます。';
+  if (leg === 2) return t.net ? '網がからまって、歩けません。' : '行動を1つ、選んでください。';
+  if (leg === 3) return g.why('tool') ? '札を押すと、1枚だけ使えます。' : '札か道具を、1つだけ使えます。';
+  const none = t.step > 2 ? '' : v.seats[g.host.me]!.hand.length ? '使える札はありません。' : '';
+  return `${none}${g.why('deal') ? 'この番は、ここまで。' : none ? '取引はできます。' : 'あとは、取引だけできます。'}`;
 }
 /** 札を使う先を選ぶときの案内 */
 const AIM: Partial<Record<Kind, string>> = { X: '小型砲で壊す床を押してください。', A: '網を投げる相手を押してください。', B: '渡し舟で渡る先を押してください。', H: '引き寄せる箱を押してください。' };
 
-function Steps({ step, net }: { step: number; net: boolean }) {
+/** 番の段階。見出しの下に、いまの段階ですることを書く */
+const LEGS = ['歩く', '行動', '手札', '終える'];
+function Road({ g, leg, line }: { g: Game; leg: Leg; line: string }) {
+  const p = g.view.phase;
+  const net = p.t === 'turn' && p.net;
   return (
-    <ol class="steps" aria-label="番の進み具合">
-      {['歩く', '行動', '手札'].map((n, i) => (
-        <li key={n} class={step > i ? 'done' : (step === i || (i === 1 && step === 0)) ? 'now' : ''} aria-label={`${n}${step > i ? '、済み' : ''}`}>{i === 0 && net ? <s>{n}</s> : n}</li>
-      ))}
-    </ol>
+    <div class={`road ${line ? '' : 'bare'}`}>
+      <ol aria-label="番の進み具合">
+        {LEGS.map((n, i) => {
+          const at = i + 1;
+          if ((at === 1 || at === 2) && g.canBack(at)) return <li key={n} class="back"><button type="button" onClick={() => { snd('tap'); g.back(at); }}><Icon n="back" size={16} />{at === 1 && p.t === 'turn' && p.step ? '歩き直す' : n}</button></li>;
+          return <li key={n} class={at === leg ? 'now' : at < leg && (!g.host.lock || (p.t === 'turn' && p.step >= at)) ? 'done' : ''} aria-current={at === leg ? 'step' : undefined} aria-label={at < leg ? `${n}、済み` : n}><i>{at}</i>{at === 1 && net ? <s>{n}</s> : n}</li>;
+        })}
+      </ol>
+      {line && <p role="status" aria-live="polite"><span key={line}>{line}</span></p>}
+    </div>
   );
 }
+
+/** 出た直後は押せないボタンの列。続けて2度押した指が、次の段階まで飛ばさないように */
+let byKey = false;
+function Fresh({ children }: { children: ComponentChildren }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const born = useRef(performance.now());
+  // キーで進めている人には、次のボタンに合わせておく
+  useLayoutEffect(() => { if (byKey) ref.current?.querySelector('button')?.focus({ preventScroll: true }); }, []);
+  return <div class="acts fresh" ref={ref} onClickCapture={(e) => { byKey = e.detail === 0; if (performance.now() - born.current < 360 / SPEED) e.stopPropagation(); }}>{children}</div>;
+}
+
+/** 自分の番に押せる物。段階ごとに、いま選べる物だけを出す */
+function Choices({ g, leg, ask }: { g: Game; leg: Leg; ask: (what: 'tool') => void }) {
+  const v = g.view;
+  const me = g.host.me;
+  const m = g.mode;
+  const L = g.host.lock;
+  const say = (w: string | null, f: () => void) => (): void => (w ? g.note(w) : f());
+  const end = (): void => void g.act({ c: 'end' });
+  if (m.m === 'float' || (m.m === 'aim' && m.how === 'scrap')) {
+    const n = m.cells.length;
+    const go = (): void => { if (n) void g.act(m.m === 'float' ? { c: 'float', at: m.cells } : { c: 'scrap', card: m.id, at: m.cells }); };
+    return <><Btn tone="shu" class="wide" icon="float" off={!n} onClick={go}>{n ? `箱を${n}つ浮かべる` : '場所を選ぶ'}</Btn><Btn icon="back" onClick={() => g.cancel()}>やめる</Btn></>;
+  }
+  if (m.m === 'gather') {
+    const n = gain(v, me, m.what);
+    return <><Btn tone="shu" class="wide" icon={m.what} onClick={() => void g.act({ c: 'gather', what: m.what })}>{m.what === 'water' ? `水を${n}つくむ` : `魚を${n}つとる`}</Btn><Btn icon="back" onClick={() => g.cancel()}>やめる</Btn></>;
+  }
+  if (m.m !== 'idle' && m.m !== 'card' && m.m !== 'tool' && m.m !== 'deal') return <Btn class="wide" icon="back" onClick={() => g.cancel()}>やめる</Btn>;
+  if (L) {
+    return (
+      <>
+        {L.acts.has('float') && <Btn tone="yama" icon="float" class="wide" onClick={() => g.set({ m: 'float', cells: [] })}>浮かべる</Btn>}
+        {L.acts.has('end') && <Btn tone="ai" icon="end" class="wide" onClick={end}>{leg === 3 ? '使わずに終える' : '番を終える'}</Btn>}
+      </>
+    );
+  }
+  if (leg === 1) return <><p class="ask"><i class="go"><Icon n="foot" size={17} /></i>行き先を押す</p><Btn icon="next" class="pass" onClick={() => g.pass()}>{v.phase.t === 'turn' && v.phase.step ? 'ここでいい' : '歩かない'}</Btn></>;
+  if (leg === 2) {
+    const [take, float, gather] = [g.why('take'), g.why('float'), g.why('gather')];
+    const water = gather ?? (gain(v, me, 'water') ? null : '水はもういっぱいです');
+    const food = gather ?? (gain(v, me, 'food') ? null : '食料はもういっぱいです');
+    return (
+      <>
+        <Btn tone="yama" icon="take" class="big" off={take} onClick={say(take, () => g.set({ m: 'take' }))}>取る</Btn>
+        <Btn tone="yama" icon="float" class="big" off={float} onClick={say(float, () => g.set({ m: 'float', cells: [] }))}>浮かべる</Btn>
+        <Btn tone="yama" icon="water" class="big" off={water} onClick={say(water, () => g.set({ m: 'gather', what: 'water' }))}>水をくむ</Btn>
+        <Btn tone="yama" icon="food" class="big" off={food} onClick={say(food, () => g.set({ m: 'gather', what: 'food' }))}>魚をとる</Btn>
+        <Btn icon="next" class="big sub" label="行動しない" onClick={() => g.pass()}><u>行動</u>しない</Btn>
+      </>
+    );
+  }
+  if (leg === 3) return <>{!g.why('tool') && <Btn tone="yama" icon="tool" onClick={() => ask('tool')}>道具</Btn>}<Btn tone="ai" icon="end" class="wide" onClick={end}>使わずに終える</Btn></>;
+  return <Btn tone="ai" icon="end" class="wide" onClick={end}>番を終える</Btn>;
+}
+/** 水か食料が、行動1回でいくつ増えるか */
+const gain = (v: State, i: number, what: 'water' | 'food'): number => Math.min(GAUGE_MAX - v.seats[i]![what], v.rule.gather);
 
 /** だれのことか。3人からは2段に積む */
 const Heads = ({ g, seats, size, flag }: { g: Game; seats: number[]; size: number; flag?: boolean }) => (
@@ -269,12 +346,15 @@ function Tray({ g, ask }: { g: Game; ask: (what: 'deal' | 'say' | 'tool' | 'wish
   const working = p.t === 'dusk' && p.step === 'work' && p.need.includes(me) && !g.busy;
   // 用事が変わったら、選びかけの札は忘れる
   useEffect(() => setDrop([]), [trimming, trading, mailing]);
-  const picking = m.m === 'float' || (m.m === 'aim' && m.how === 'scrap');
   const hot = g.yuka && g.yuka.until > Date.now();
   const net = g.host instanceof Net ? g.host : null;
   const covered = !!net?.room?.seats[me]?.sub;
   const L = g.host.lock;
-  const say = (w: string | null, f: () => void) => (): void => (w ? g.note(w) : f());
+  const now = g.disp.phase;
+  // 自分の番。手を見せている間も、段階の帯とボタンは動かさない
+  const own = p.t === 'turn' && p.seat === me && !p.sub && now.t === 'turn' && now.seat === me && !covered;
+  const leg = own ? g.leg() : 0;
+  const kept = useRef<ComponentChildren>(null);
 
   const onCard = (id: number): void => {
     if (trimming) { setDrop(drop.includes(id) ? drop.filter((x) => x !== id) : [...drop, id].slice(-over)); return; }
@@ -291,29 +371,9 @@ function Tray({ g, ask }: { g: Game; ask: (what: 'deal' | 'say' | 'tool' | 'wish
   else if (healing) acts = <><Btn tone="shu" class="wide" onClick={() => void g.act({ c: 'heal', yes: true })}>疲れをとる</Btn><Btn onClick={() => void g.act({ c: 'heal', yes: false })}>水と食料を残す</Btn></>;
   else if (working) acts = <Btn class="wide" onClick={() => void g.act({ c: 'work', at: null })}>今日は使わない</Btn>;
   else if (p.t === 'dawn' && p.ask === 'peek' && p.need.includes(me) && !g.busy) acts = <Btn class="wide" onClick={() => void g.act({ c: 'peek', at: null })}>のぞかない</Btn>;
-  else if (t && !t.sub && picking) {
-    const n = m.m === 'float' || m.m === 'aim' ? m.cells.length : 0;
-    const go = (): void => {
-      if (!n) return;
-      if (m.m === 'float') void g.act({ c: 'float', at: m.cells });
-      else if (m.m === 'aim') void g.act({ c: 'scrap', card: m.id, at: m.cells });
-    };
-    acts = <><Btn tone="shu" class="wide" icon="float" off={!n} onClick={go}>{n ? `箱を${n}つ浮かべる` : '場所を選ぶ'}</Btn><Btn icon="back" onClick={() => g.cancel()}>やめる</Btn></>;
-  } else if (t && !t.sub && m.m !== 'idle' && m.m !== 'card' && m.m !== 'tool' && m.m !== 'deal') acts = <Btn class="wide" icon="back" onClick={() => g.cancel()}>やめる</Btn>;
-  else if (t && !t.sub) {
-    const w = { take: g.why('take'), float: g.why('float'), gather: g.why('gather'), deal: g.why('deal'), tool: g.why('tool') };
-    if (L) acts = <>{L.acts.has('float') && <Btn tone="yama" icon="float" class="wide" onClick={() => g.set({ m: 'float', cells: [] })}>浮かべる</Btn>}{L.acts.has('end') && <Btn tone="ai" icon="end" class="wide" onClick={() => void g.act({ c: 'end' })}>終える</Btn>}</>;
-    else acts = (
-      <>
-        <Btn tone="yama" icon="take" class="big" off={w.take} onClick={say(w.take, () => g.set({ m: 'take' }))}>取る</Btn>
-        <Btn tone="yama" icon="float" class="big" off={w.float} onClick={say(w.float, () => g.set({ m: 'float', cells: [] }))}>浮かべる</Btn>
-        <Btn tone="yama" icon="water" class="big" off={w.gather ?? (mine.water >= 3 ? 'full' : null)} onClick={say(w.gather ?? (mine.water >= 3 ? '水はもういっぱいです' : null), () => void g.act({ c: 'gather', what: 'water' }))}>水をくむ</Btn>
-        <Btn tone="yama" icon="food" class="big" off={w.gather ?? (mine.food >= 3 ? 'full' : null)} onClick={say(w.gather ?? (mine.food >= 3 ? '食料はもういっぱいです' : null), () => void g.act({ c: 'gather', what: 'food' }))}>魚をとる</Btn>
-        <Btn icon="deal" class="big sub" off={w.deal} onClick={say(w.deal, () => ask('deal'))}>取引</Btn>
-        <Btn icon="tool" class="big sub" off={w.tool} onClick={() => ask('tool')}>道具</Btn>
-        <Btn tone="ai" icon="end" class="big sub" onClick={() => void g.act({ c: 'end' })}>終える</Btn>
-      </>
-    );
+  else if (own && leg) {
+    const what = m.m === 'aim' ? m.how : m.m === 'card' || m.m === 'deal' ? 'idle' : m.m;
+    if (t || !kept.current) kept.current = <Fresh key={`${leg}${what}`}><Choices g={g} leg={leg} ask={ask} /></Fresh>;
   } else if (g.asked() && p.t === 'dawn' && p.ask === 'drift') acts = <p class="ask">白い枠を1つ、押してください</p>;
   else if (g.asked() && p.t === 'night') acts = <p class="ask">流す床を1枚、押してください</p>;
   else if (p.t !== 'over' && !L && !g.asked()) {
@@ -327,37 +387,41 @@ function Tray({ g, ask }: { g: Game; ask: (what: 'deal' | 'say' | 'tool' | 'wish
       </>
     );
   }
-  const stuck = p.t === 'turn' && p.seat === me && p.net;
+  if (!own) kept.current = null;
+  // 取引は、どの段階でもできる。同じ島にだれかいるときだけ出す
+  const deal = own && !L && v.seats.some((_, i) => i !== me && sameIsle(v, me, i)) ? g.why('deal') : undefined;
   // 動いている間は、何が起きたかを文でも伝える
   const lost = net?.link === 'lost' ? '通信が切れました。つなぎ直しています。' : covered && !g.busy ? 'CPUが代わりに進めています。' : '';
   const line = lost || (g.busy && g.last) || (mailing && drop.length && !worth(v.rule, KIND_OF[drop[0]!]!, mine.wish) ? `${KIND[KIND_OF[drop[0]!]!].name}は0点。倍にしても0点です。` : hint(g));
-  const now = g.disp.phase;
   const cue = L || covered ? '' : now.t === 'turn' && now.seat === me ? 'あなたの番' : g.asked() && p.t !== 'turn' ? 'あなたが選ぶ' : '';
   // ほかの人の番や、夜と朝の出来事は、手元のふちに掛けた札で伝える
   const cast = L || cue || g.scene || g.finale ? null : lost ? { seats: [], text: lost, key: -1 } : g.cast ?? (line ? { seats: p.t === 'over' ? [] : waiting(v).filter((i) => i !== me), text: line, key: 0 } : null);
+  const kit = !L && mine.tool && !mine.toolUsed && live(v) ? mine.tool : null;
   return (
-    <section class={`tray ${t || g.asked() ? 'mine' : ''}`} data-pad>
+    <section class={`tray ${leg || g.asked() ? 'mine' : ''}`} data-pad>
       {cast && <CastBar g={g} c={cast} />}
       {cue && <p class={`cue ${g.pop ? 'back' : ''}`} key={cue}>{cue}{net && net.until > 0 && <Left net={net} mine />}</p>}
       {hot && t && <button type="button" class="yuka side" onClick={() => g.sayYuka()}>それ、床なんだけど。</button>}
-      {!L && <p class={`hint ${cast || g.scene ? 'gone' : ''}`} aria-live={cast ? 'off' : 'polite'} aria-hidden={!!cast || g.scene}>{line}</p>}
+      {leg ? <Road g={g} leg={leg} line={L ? '' : line} /> : !L && <p class={`hint ${cast || g.scene ? 'gone' : ''}`} aria-live={cast ? 'off' : 'polite'} aria-hidden={!!cast || g.scene}>{line}</p>}
       <div class="self">
         <button type="button" class="meface" aria-label="ひとこと言う" disabled={!!L} onClick={() => ask('say')}><Head who={g.host.players[me]!.who} face={d.tired >= 2 ? 3 : 0} size={40} /><Flag i={me} />{!L && g.disp.first === me && <First />}{!L && <Icon n="bubble" size={15} class="tip" />}</button>
-        <Pips n={d.water} icon="water" name="水" />
-        <Pips n={d.food} icon="food" name="食料" />
+        <Pips n={d.water} icon="water" name="水" more={m.m === 'gather' && m.what === 'water' ? gain(v, me, 'water') : 0} />
+        <Pips n={d.food} icon="food" name="食料" more={m.m === 'gather' && m.what === 'food' ? gain(v, me, 'food') : 0} />
         {!L && g.disp.first === me && <span class="sr">今日の先手</span>}
         {d.tired > 0 && <span class="tired" aria-label={`疲れ${d.tired}`}><Icon n="tired" size={18} />{d.tired}</span>}
         {net && net.until > 0 && !cue && <Left net={net} mine={false} />}
-        {t ? <Steps step={t.step} net={stuck} /> : L ? <span class="gap" /> : <button type="button" class="pastbtn" aria-label="これまでの出来事" onClick={() => ask('log')}><Icon n="past" size={17} /><span>これまで</span></button>}
+        {!L && <button type="button" class="pastbtn" aria-label="これまでの出来事" onClick={() => ask('log')}><Icon n="past" size={17} /><span>これまで</span></button>}
+        {deal !== undefined && <Btn small icon="deal" class="trade" tone={leg === 4 && !deal ? 'yama' : 'kami'} off={deal} onClick={() => (deal ? t && g.note(deal) : ask('deal'))}>取引</Btn>}
       </div>
-      <div class="acts">{hot && !t ? <button type="button" class="yuka" onClick={() => g.sayYuka()}>それ、床なんだけど。</button> : acts}</div>
-      <div class="hand">
+      {leg ? <div class={`legs ${t ? '' : 'wait'}`}>{kept.current}</div> : <div class="acts">{hot && !t ? <button type="button" class="yuka" onClick={() => g.sayYuka()}>それ、床なんだけど。</button> : acts}</div>}
+      <div class={`hand ${leg === 3 && t ? 'open' : ''}`}>
         {mine.wish && <button type="button" class="wish" aria-label={`頼まれ物は${KIND[mine.wish].name}。自分だけ3点`} onClick={() => ask('wish')}><small>頼まれ物</small><Pic k={mine.wish} /></button>}
+        {kit && <button type="button" class={`kit ${leg === 3 && !g.why('tool') ? 'on' : ''}`} aria-label={`持ち出した道具は${TOOL[kit].name}`} onClick={() => ask('tool')}><small>道具</small><ToolPic t={kit} /></button>}
         <div class="fan" style={{ '--n': mine.hand.length }}>
           {mine.hand.map((id) => {
             const k = KIND_OF[id]!;
             const on = (m.m === 'card' || m.m === 'aim') && m.id === id;
-            return <span key={id} class="slot"><Card k={k} wish={k === mine.wish} open={mine.shown.includes(id)} on={on || drop.includes(id)} onClick={() => onCard(id)} /></span>;
+            return <span key={id} class="slot"><Card k={k} wish={k === mine.wish} open={mine.shown.includes(id)} on={on || drop.includes(id)} dull={leg === 3 && !!t && !g.can(id)} onClick={() => onCard(id)} /></span>;
           })}
           {!mine.hand.length && <p class="dim">手札なし</p>}
         </div>
@@ -368,20 +432,22 @@ function Tray({ g, ask }: { g: Game; ask: (what: 'deal' | 'say' | 'tool' | 'wish
 
 // ---------------------------------------------------------------- 手前に出る紙
 
-/** 手札や道具を先に使うと、歩くことも行動もできなくなる。使う前に知らせる */
-function Late({ g }: { g: Game }) {
+/** 手札と道具を使うのは、行動のあと。まだなら、いつ使えるのかを伝える */
+const later = (g: Game): string | null => {
   const t = g.mine();
-  if (!t || t.step > 1 || g.host.lock) return null;
-  return <p class="late">先に使うと、この番はもう{t.step || t.net ? '行動できません。' : '歩けず、行動もできません。'}</p>;
-}
+  if (!t) return '使うのは、自分の番の、行動のあとです。';
+  return g.leg() < 3 ? '使うのは、行動のあとです。' : t.step > 2 ? 'この番の手札か道具は、もう使いました。' : null;
+};
 
 function CardSheet({ g, id }: { g: Game; id: number }) {
   const k = KIND_OF[id]!;
-  const use = g.useWhy(id);
-  const lay = g.layWhy();
-  const scrap = g.scrapWhy();
+  const wait = later(g);
+  const [use, lay, scrap] = [g.useWhy(id), g.layWhy(id), g.scrapWhy()];
   const say = (w: string | null, f: () => void) => (): void => (w ? g.note(w) : f());
   const wish = k === g.self.wish;
+  const plant = isPlant(k);
+  // 押せないボタンがあれば、そのわけも書いておく
+  const why = g.host.lock ? null : (KIND[k].do && use) || (g.layable(id) && lay) || scrap;
   return (
     <Paper class="cardsheet" onClose={() => g.cancel()}>
       <div class="big"><Pic k={k} /></div>
@@ -389,17 +455,20 @@ function CardSheet({ g, id }: { g: Game; id: number }) {
         <h2>{KIND[k].name}</h2>
         {wish && <p class="wishnote"><Icon n="wish" size={18} />頼まれ物。持って帰れば3点。</p>}
         <p>{KIND[k].use}</p>
-        <div class="acts col">
-          {KIND[k].do && <Btn tone="shu" off={use} onClick={say(use, () => {
-            if (k === 'W' || k === 'F') void g.act({ c: 'use', card: id });
-            else if (k === 'L') g.set({ m: 'deal', who: radioSeats(g.view, g.host.me).find((i) => !weary(g.mine()!, i))!, radio: id, how: 'open' });
-            else g.set({ m: 'aim', id, how: 'use', cells: [] });
-          })}>{KIND[k].do}</Btn>}
-          <Btn icon="float" off={lay} onClick={say(lay, () => g.set({ m: 'aim', id, how: 'lay', cells: [] }))}>床として置く</Btn>
-          <Btn icon="scrap" off={scrap} onClick={say(scrap, () => g.set({ m: 'aim', id, how: 'scrap', cells: [] }))}>箱2つにばらす</Btn>
-        </div>
-        {(use || lay) && g.mine() && !g.host.lock && <p class="dim">{lay ?? use}</p>}
-        {(!use || !lay || !scrap) && <Late g={g} />}
+        {wait ? <p class="wait">{wait}</p> : (
+          <>
+            <div class="acts col">
+              {KIND[k].do && <Btn tone="shu" off={use} onClick={say(use, () => {
+                if (k === 'W' || k === 'F') void g.act({ c: 'use', card: id });
+                else if (k === 'L') g.set({ m: 'deal', who: radioSeats(g.view, g.host.me).find((i) => !weary(g.mine()!, i))!, radio: id, how: 'open' });
+                else g.set({ m: 'aim', id, how: 'use', cells: [] });
+              })}>{KIND[k].do}</Btn>}
+              {g.layable(id) && <Btn icon="float" tone={plant ? 'shu' : 'kami'} off={lay} onClick={say(lay, () => g.set({ m: 'aim', id, how: 'lay', cells: [] }))}>床として置く</Btn>}
+              <Btn icon="scrap" off={scrap} onClick={say(scrap, () => g.set({ m: 'aim', id, how: 'scrap', cells: [] }))}>箱2つにばらす</Btn>
+            </div>
+            {why && <p class="dim">{why}</p>}
+          </>
+        )}
       </div>
     </Paper>
   );
@@ -427,6 +496,7 @@ function ToolPick({ g }: { g: Game }) {
 function ToolSheet({ g, close }: { g: Game; close: () => void }) {
   const t = g.self.tool;
   const why = g.why('tool');
+  const wait = later(g);
   const turn = g.mine();
   if (!t) return <Paper title="道具" onClose={close}><p>いまは持っていません。</p></Paper>;
   const go = (): void => {
@@ -443,11 +513,14 @@ function ToolSheet({ g, close }: { g: Game; close: () => void }) {
         <h2>{TOOL[t].name}</h2>
         <p>{TOOL[t].use}</p>
         <p class="dim">{g.self.toolUsed ? 'もう使いました。' : `${TOOL[t].when}。${until}日目の午前まで。`}</p>
-        <div class="acts col">
-          {mates.length ? mates.map((i) => <Btn key={i} tone="shu" onClick={() => { close(); void g.act({ c: 'crane', who: i }); }}>{g.name(i)}を誘う</Btn>) : <Btn tone="shu" off={why} onClick={go}>{t === 'dive' ? '潜る' : t === 'harpoon' ? '構える' : '誘う'}</Btn>}
-        </div>
-        {why && turn && !g.self.toolUsed && <p class="dim">{why}</p>}
-        {!why && <Late g={g} />}
+        {wait ? <p class="wait">{wait}</p> : (
+          <>
+            <div class="acts col">
+              {mates.length ? mates.map((i) => <Btn key={i} tone="shu" onClick={() => { close(); void g.act({ c: 'crane', who: i }); }}>{g.name(i)}を誘う</Btn>) : <Btn tone="shu" off={why} onClick={go}>{t === 'dive' ? '潜る' : t === 'harpoon' ? '構える' : '誘う'}</Btn>}
+            </div>
+            {why && !g.self.toolUsed && <p class="dim">{why}</p>}
+          </>
+        )}
       </div>
     </Paper>
   );
@@ -497,6 +570,9 @@ function Prompts({ g }: { g: Game }) {
   return null;
 }
 
+/** 持ち出した道具が、まだ使える時期か */
+const live = (v: State): boolean => v.phase.t !== 'tools' && v.phase.t !== 'over' && toolAlive(v, v.phase.t === 'dawn' ? 0 : turnOf(v)?.half ?? 1);
+
 function Person({ g, i, close }: { g: Game; i: number; close: () => void }) {
   const p = g.view.seats[i]!;
   const who = g.host.players[i]!;
@@ -504,8 +580,6 @@ function Person({ g, i, close }: { g: Game; i: number; close: () => void }) {
   const t = g.mine();
   const can = t && !t.sub && dealSeats(g.view, g.host.me).includes(i) && !weary(t, i);
   const pitch = g.pitchTo() === i;
-  const ph = g.view.phase;
-  const live = ph.t !== 'tools' && ph.t !== 'over' && toolAlive(g.view, ph.t === 'dawn' ? 0 : turnOf(g.view)?.half ?? 1);
   return (
     <Paper onClose={close} class="person">
       <div class="offer">
@@ -513,7 +587,7 @@ function Person({ g, i, close }: { g: Game; i: number; close: () => void }) {
         <div>
           <h2><Flag i={i} />{who.name}</h2>
           <p>水{p.water}　食料{p.food}　疲れ{p.tired}</p>
-          <p class="dim">{p.toolUsed ? `${p.tool ? TOOL[p.tool].name : '道具'}は使った` : !live ? '' : p.tool ? `${TOOL[p.tool].name}を持っている` : '道具を1つ持っている'}</p>
+          <p class="dim">{p.toolUsed ? `${p.tool ? TOOL[p.tool].name : '道具'}は使った` : !live(g.view) ? '' : p.tool ? `${TOOL[p.tool].name}を持っている` : '道具を1つ持っている'}</p>
           {p.mail >= 0 && <p class="dim">船に札を1枚預けた</p>}
         </div>
       </div>
@@ -556,7 +630,7 @@ function Board({ g, b, face, still, bye }: { g: Game; b: NonNullable<Game['ban']
   const out = bye ? 'bye' : '';
   if (b.t === 'day') {
     const r = g.disp.rule;
-    const sub = b.day === r.days ? '帰る日。海が荒れて、箱は浮かべられない。' : b.day === r.mail ? '午後、船が荷を1つ預かってくれる。' : b.day === r.days - 1 ? '今夜は大嵐になる。' : '';
+    const sub = b.day === r.days ? '帰る日。海が荒れて、箱は浮かべられない。橋は、手札をばらして架ける。' : b.day === r.mail ? '午後、船が荷を1つ預かってくれる。' : b.day === r.days - 1 ? '今夜は大嵐になる。' : '';
     return <div class={`ban day ${out}`} role="status"><b>{b.day}</b><span>日目</span>{sub && <p>{sub}</p>}</div>;
   }
   if (b.t === 'sky') return <div class={`ban sky ${out}`} role="status"><SkyPic w={b.sky} /><div><span class="who">{b.seats.map((i) => <Head key={i} who={g.host.players[i]!.who} size={30} />)}</span><b>{SKY_NAME[b.sky].name}</b><p>{b.sky === 'wreck' && !hasPort(g.disp, g.disp.seats[b.seats[0]!]!.at) ? 'この島には港がないので、何も流れ着きません。' : SKY_NAME[b.sky].use}</p></div></div>;
@@ -624,7 +698,7 @@ export function Play({ g, onMenu, onOver }: { g: Game; onMenu: () => void; onOve
     g.stage.after = () => { for (const p of pins) place(p); };
     return () => { g.stage.after = null; };
   }, [g]);
-  usePads(root, g.stage, g.ready);
+  usePads(root, g.stage, g.ready, !!g.mine() && !!g.yuka && g.yuka.until > Date.now());
   useEffect(() => {
     const key = (e: KeyboardEvent): void => {
       if (e.key === 'Escape' && (g.mode.m !== 'idle' || g.pop)) g.cancel();
