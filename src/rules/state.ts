@@ -32,6 +32,10 @@ export interface Rule {
   tieBreak: boolean;
   /** 選ぶ余地のない処理を聞かずに進めるか */
   brisk: boolean;
+  /** 港の島の形。full=欠けのない2×3、notch=外側の2マスがない */
+  isle: 'full' | 'notch';
+  /** 手札のまま床として置ける札。plant=施設だけ、any=どれでも */
+  lay: 'plant' | 'any';
 }
 
 /** 渡す物。up=false は伏せて渡す札で、as は本人がそう言っているだけの種類 */
@@ -161,14 +165,15 @@ export const PLAN: Rule = {
   id: 'plan', days: 10, mail: 5, toolDays: [1, 6], start: 3,
   floatLast: true, wish: false, gather: 1, junk: 1,
   post: 'plus', scrap: 'build', gale: false, tieBreak: false, brisk: false,
+  isle: 'notch', lay: 'any',
 };
 
-/** 港ごとの [港, 脇A, 脇B, 橋, 沖] */
-export const PORTS: readonly (readonly [number, number, number, number, number])[] = [
-  [at(0, -2), at(-1, -2), at(1, -2), at(0, -1), at(-1, -3)],
-  [at(0, 2), at(1, 2), at(-1, 2), at(0, 1), at(1, 3)],
-  [at(2, 0), at(2, -1), at(2, 1), at(1, 0), at(3, -1)],
-  [at(-2, 0), at(-2, 1), at(-2, -1), at(-1, 0), at(-3, 1)],
+/** 港ごとの [港, 脇A, 脇B, 橋, 沖の3マス]。橋のほかで 2×3 になる。notch の島には、沖の後ろ2つがない */
+export const PORTS: readonly (readonly [number, number, number, number, number, number, number])[] = [
+  [at(0, -2), at(-1, -2), at(1, -2), at(0, -1), at(-1, -3), at(0, -3), at(1, -3)],
+  [at(0, 2), at(1, 2), at(-1, 2), at(0, 1), at(1, 3), at(0, 3), at(-1, 3)],
+  [at(2, 0), at(2, -1), at(2, 1), at(1, 0), at(3, -1), at(3, 0), at(3, 1)],
+  [at(-2, 0), at(-2, 1), at(-2, -1), at(-1, 0), at(-3, 1), at(-3, 0), at(-3, -1)],
 ];
 
 // --- 乱数（sfc32）。状態に持たせて、同じ種からは同じ対局になるようにする ---
@@ -234,7 +239,7 @@ export function create(o: Setup): State {
   for (let p = 0; p < o.n; p++) {
     const [port, ...boxes] = PORTS[p]!;
     floors[port!] = { t: 'P', n: p, up: true, seen: 0 };
-    for (const c of boxes) floors[c] = { t: 'C', n: deck.shift()!, up: false, seen: 0 };
+    for (const c of o.rule.isle === 'notch' ? boxes.slice(0, 4) : boxes) floors[c] = { t: 'C', n: deck.shift()!, up: false, seen: 0 };
   }
 
   const wishes = shuffle(rng, [...WISHES]);

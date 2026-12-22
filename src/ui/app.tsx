@@ -34,7 +34,7 @@ const shuffle = <T,>(a: T[]): T[] => {
   return a;
 };
 const cpu = (who: number): Player => ({ name: FOLK[who]!.name, who, cpu: true, on: true });
-const options = () => ({ pace: prefs.pace, askEnd: prefs.askEnd });
+const options = () => ({ pace: prefs.pace, autoEnd: prefs.autoEnd });
 /** 招待のリンク /r/123456 から来たときの番号 */
 const invited = (): string => /^\/r\/(\d{6})\/?$/.exec(location.pathname)?.[1] ?? '';
 
@@ -62,7 +62,7 @@ export function App({ stage }: { stage: Stage }) {
     ambience('sea');
     const h = Solo.fresh(SIX, shuffle(FOLK.map((_, i) => i)).slice(0, 4).map(cpu), -1, undefined, false);
     h.pause = 900;
-    const g = new Game(stage, h, { pace: 1, askEnd: true });
+    const g = new Game(stage, h, { pace: 1, autoEnd: false });
     g.brief = true;
     demo.current = g;
     let t = 0;

@@ -52,8 +52,11 @@ export function walkable(s: State, seat: number): Map<number, number[]> {
 export const takeable = (s: State, from: number): number[] => around(from).filter((c) => loose(s, c));
 export const seaBeside = (s: State, from: number): number[] => around(from).filter((c) => !s.floors[c]);
 
+/** 沖の箱を引き寄せて浮かべられるか。遊ぶルールの最終日は、海が荒れてできない */
 export const canFloat = (s: State): boolean =>
   supply(s) > 0 && (s.rule.floatLast || s.day < s.rule.days);
+/** 手札のまま床として置ける札か */
+export const canLay = (s: State, k: Kind): boolean => s.rule.lay === 'any' || isPlant(k);
 
 // --- 使い切り札 ---
 

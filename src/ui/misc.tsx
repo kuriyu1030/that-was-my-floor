@@ -18,7 +18,7 @@ export function Settings({ onClose, onChange, onAbout, onPlace }: { onClose: () 
   const Slide = ({ k, name }: { k: 'bgm' | 'sfx'; name: string }) => (
     <label class="slide"><span>{name}</span><input type="range" min="0" max="1" step="0.1" value={prefs[k]} onInput={(e) => put({ [k]: Number(e.currentTarget.value) })} onChange={() => snd('coin')} /></label>
   );
-  const Flip = ({ k, name, note }: { k: 'askEnd' | 'calm'; name: string; note: string }) => (
+  const Flip = ({ k, name, note }: { k: 'autoEnd' | 'calm'; name: string; note: string }) => (
     <button type="button" class="flip" role="switch" aria-checked={prefs[k]} onClick={() => { snd('tap'); put({ [k]: !prefs[k] }); }}><span><b>{name}</b><small>{note}</small></span><i class={prefs[k] ? 'on' : ''} aria-hidden="true">{prefs[k] ? '入' : '切'}</i></button>
   );
   return (
@@ -29,7 +29,7 @@ export function Settings({ onClose, onChange, onAbout, onPlace }: { onClose: () 
         <p><b>見せる速さ</b><small>待ちきれないときは、海を押すと先へ進みます。</small></p>
         <div class="seg" role="radiogroup" aria-label="見せる速さ">{(['ゆっくり', 'ふつう', 'はやい'] as const).map((n, i) => <button type="button" key={n} role="radio" aria-checked={prefs.pace === i} class={prefs.pace === i ? 'on' : ''} onClick={() => { snd('tap'); put({ pace: i as Prefs['pace'] }); }}>{n}</button>)}</div>
       </div>
-      <Flip k="askEnd" name="番の終わりは自分で" note="することがなくなっても、「終える」を押すまで待ちます。" />
+      <Flip k="autoEnd" name="番を自動で終える" note="することがなくなったら、押さなくても次の人へ回します。" />
       <Flip k="calm" name="動きを減らす" note="波や揺れ、稲光を止めます。" />
       {app.way && <button type="button" class="flip" onClick={() => { snd('tap'); onPlace(); }}><span><b>{app.way === 'mac' ? 'Dockに置く' : 'ホーム画面に置く'}</b><small>アイコンから、画面いっぱいで遊べます。</small></span><i aria-hidden="true">置く</i></button>}
       <Btn tone="bare" small class="give" onClick={onAbout}>この作品と、使っている書体</Btn>

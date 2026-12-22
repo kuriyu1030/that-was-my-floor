@@ -55,7 +55,7 @@ export function Btn({ children, onClick, tone = 'kami', icon, class: c, off, lab
 }
 
 /** 手札1枚 */
-export function Card({ k, wish, open, on, onClick, small, tag, label }: { k: Kind | null; wish?: boolean; open?: boolean; on?: boolean; onClick?: () => void; small?: boolean; tag?: string; label?: string }) {
+export function Card({ k, wish, open, on, dull, onClick, small, tag, label }: { k: Kind | null; wish?: boolean; open?: boolean; on?: boolean; /** いまは使い道がない */ dull?: boolean; onClick?: () => void; small?: boolean; tag?: string; label?: string }) {
   const body = (
     <>
       {k ? <Pic k={k} /> : <span class="pic back" />}
@@ -65,7 +65,7 @@ export function Card({ k, wish, open, on, onClick, small, tag, label }: { k: Kin
       {tag && <small>{tag}</small>}
     </>
   );
-  const cls = `card ${small ? 'small' : ''} ${on ? 'on' : ''}`;
+  const cls = `card ${small ? 'small' : ''} ${on ? 'on' : ''} ${dull ? 'dull' : ''}`;
   const name = label ?? (k ? KIND[k].name : '伏せた札');
   return onClick ? <button type="button" class={cls} aria-label={name} aria-pressed={on} onClick={() => { snd('card'); onClick(); }}>{body}</button> : <span class={cls} role="img" aria-label={name}>{body}</span>;
 }
@@ -101,9 +101,9 @@ export function Paper({ title, children, onClose, wide, class: c, foot, sudden }
   );
 }
 
-/** 0〜3の目盛り */
-export const Pips = ({ n, icon, name }: { n: number; icon: string; name: string }) => (
+/** 0〜3の目盛り。more は、これから増える分 */
+export const Pips = ({ n, icon, name, more = 0 }: { n: number; icon: string; name: string; more?: number }) => (
   <span class={`pips ${icon}`} role="img" aria-label={`${name}${n}`}>
-    {[0, 1, 2].map((i) => <Icon key={i} n={icon} size={20} class={i < n ? 'full' : 'empty'} />)}
+    {[0, 1, 2].map((i) => <Icon key={i} n={icon} size={20} class={i < n ? 'full' : i < n + more ? 'full soon' : 'empty'} />)}
   </span>
 );

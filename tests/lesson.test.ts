@@ -45,7 +45,7 @@ const right = (float: number[], storm: number) => (head: string, p: Push): Cmd |
     case '取られる': return null;
     case '浮かべる': return { c: 'float', at: float };
     case '嵐': return { c: 'storm', at: storm };
-    case '最後の日': return { c: 'lay', card: KIND_OF.indexOf('F'), at: at(0, -1) };
+    case '最後の日': return { c: 'scrap', card: KIND_OF.indexOf('F'), at: [at(0, -1)] };
     default: return { c: 'end' };
   }
 };

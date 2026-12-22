@@ -4,9 +4,9 @@
 import { COUNT, KINDS, KIND_OF, isPlant } from '../rules/cards.ts';
 import type { Kind, Tool } from '../rules/cards.ts';
 import {
-  GAUGE_MAX, HAND_MAX, boxesOn, canDive, canFloat, cannonCells, craneSeats, dealSeats, driftCells,
+  GAUGE_MAX, HAND_MAX, boxesOn, canDive, canFloat, canLay, cannonCells, craneSeats, dealSeats, driftCells,
   harpoonCells, hookCells, kindOf, occupied, plantCells, radioSeats, sameIsle, seaBeside, snareSeats,
-  stormCells, takeable, toolAlive, turnsAhead, walkable, winchDay,
+  stormCells, supply, takeable, toolAlive, turnsAhead, walkable, winchDay,
 } from '../rules/can.ts';
 import { fill, nothing, termsProblem, worth } from '../rules/flow.ts';
 import type { Cmd } from '../rules/flow.ts';
@@ -598,12 +598,12 @@ function bestCard(m: Mind, t: Turn, f: Floors, at: number): { gain: number; cmd:
       default: break;
     }
     // 床として置く。橋になるときか、施設を据えるとき
-    for (const c of sea) {
+    if (canLay(s, k)) for (const c of sea) {
       const g = { ...f, [c]: { t: 'C' as const, n: id, up: true, seen: 0 } };
       add(m.mind(g, at, rest, me.water, me.food) - (isPlant(k) ? 0 : m.w.litter), { c: 'lay', card: id, at: c });
     }
-    // いらない札を箱にばらす
-    if (s.rule.scrap === 'boxes' && canFloat(s) && m.keep(k) < m.box) {
+    // いらない札を箱にばらす。最後の日は、惜しい札でも橋にする
+    if (s.rule.scrap === 'boxes' && supply(s) && (m.keep(k) < m.box || s.day === s.rule.days)) {
       for (let i = 0; i < sea.length; i++) {
         const j = (i + 1) % sea.length;
         const to = i === j ? [sea[i]!] : [sea[i]!, sea[j]!];

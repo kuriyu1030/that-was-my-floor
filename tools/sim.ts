@@ -1,10 +1,11 @@
 // CPU 同士を大量に対戦させ、ルールの具合を数字で見る。
 //   node tools/sim.ts --games 400 --n 4 --rule six
+//   一部だけ変えて比べる: --set '{"gale":false}'
 import { cpus } from 'node:os';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { decide, maybePitch } from '../src/cpu/brain.ts';
 import type { Nature } from '../src/cpu/brain.ts';
-import { waiting } from '../src/rules/can.ts';
+import { linkedToSos, supply, waiting } from '../src/rules/can.ts';
 import { apply, start } from '../src/rules/flow.ts';
 import type { Ev } from '../src/rules/flow.ts';
 import { islands } from '../src/rules/grid.ts';
@@ -27,11 +28,17 @@ export function play(rule: Rule, n: number, seed: string, natures: Nature[], sum
       if (e.e === 'toolset') add(`tool.${e.only ? Object.values(e.only)[0]!.tool : ''}`);
       if (e.e === 'meal' && e.lack) add('lack', e.lack);
       if (e.e === 'gain' && e.why === 'gather') add('gather');
+      if (s.day === rule.days && (e.e === 'lay' || e.e === 'scrap' || (e.e === 'use' && e.kind === 'B'))) add(`last.${e.e}`);
       if (e.e === 'turn') {
         const isles = islands(s.floors).filter((i) => s.seats.some((p) => i.has(p.at)));
         add('isles', isles.length);
         add('floors', Object.keys(s.floors).length);
         add('hand', s.seats.reduce((a, p) => a + p.hand.length, 0) / n);
+        if (supply(s) < 2) add('dry');
+        if (s.day === rule.days && e.half === 0) {
+          add('eve');
+          if (!linkedToSos(s, e.seat)) add('cut');
+        }
       }
     }
   };
@@ -123,7 +130,7 @@ export async function run(rule: Rule, n: number, games: number, natures: Nature[
 if (isMainThread && process.argv[1]?.endsWith('sim.ts')) {
   const n = Number(arg('n', '4'));
   const games = Number(arg('games', '200'));
-  const rule = RULES[arg('rule', 'six')]!;
+  const rule: Rule = { ...RULES[arg('rule', 'six')]!, ...(JSON.parse(arg('set', '{}')) as Partial<Rule>) };
   const base: Nature = { spite: 0.35, warmth: 0.5, care: 1, noise: 0.05 };
   const natures = Array.from({ length: n }, () => ({ ...base }));
   const t = await run(rule, n, games, natures, 'g', Number(arg('jobs', '4')));
@@ -138,6 +145,7 @@ if (isMainThread && process.argv[1]?.endsWith('sim.ts')) {
   console.log(`有人島 ${f(t.isles! / turns)}  床 ${f(t.floors! / turns, 1)}  手札 ${f(t.hand! / turns)}`);
   console.log(`1局あたり: 取る ${per('ev.take')} 浮かべる ${per('ev.float')} 調達 ${per('gather')} 見送り ${per('ev.rest')} / 分断 ${per('ev.split')} 接続 ${per('ev.join')} / 取引 ${per('ev.deal')}（提案 ${per('ev.dealOpen')} 持ちかけ ${per('ev.pitch')} 断り ${per('ev.dealShut')}）`);
   console.log(`手札: ${['W', 'F', 'X', 'A', 'B', 'H'].map((k) => `${k}${per(`use.${k}`)}`).join(' ')} 置く ${per('ev.lay')} 解体 ${per('ev.scrap')} / 道具: クレーン ${per('ev.crane')} 潜水 ${per('ev.dive')} 銛 ${per('ev.harpoon')}`);
-  console.log(`施設 ${per('ev.work')} 回復 ${per('ev.heal')} 欠乏 ${per('lack')} 嵐 ${per('ev.storm')}`);
+  console.log(`施設 ${per('ev.work')} 回復 ${per('ev.heal')} 欠乏 ${per('lack')} 嵐 ${per('ev.storm')} 山切れの番 ${f((100 * (t.dry ?? 0)) / turns, 1)}%`);
+  console.log(`最後の日: 午前の番のはじめに道なし ${f((100 * (t.cut ?? 0)) / t.eve!, 1)}% / 置く ${per('last.lay')} 解体 ${per('last.scrap')} 渡し舟 ${per('last.use')}`);
   console.log(`思考 平均 ${f(t.ms! / t.think!, 3)}ms 最大 ${f(t.msMax, 1)}ms  1局 ${f(t.steps! / g, 0)}手`);
 }

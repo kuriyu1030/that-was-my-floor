@@ -1,7 +1,7 @@
 // 画面用の状態だけを見て、でたらめに合法な手を選ぶ
 import { KIND_OF, TOOLS, canUse } from '../src/rules/cards.ts';
 import {
-  boatCells, boxesOn, canDive, canFloat, cannonCells, craneSeats, dealSeats, driftCells, harpoonCells,
+  boatCells, boxesOn, canDive, canFloat, canLay, cannonCells, craneSeats, dealSeats, driftCells, harpoonCells,
   hookCells, plantCells, radioSeats, seaBeside, snareSeats, stormCells, supply, takeable, toolAlive, walkable,
 } from '../src/rules/can.ts';
 import { termsProblem, weary } from '../src/rules/flow.ts';
@@ -69,10 +69,10 @@ export function randomCmd(v: State, seat: number, rnd: () => number): Cmd {
     for (const id of me.hand) {
       const k = KIND_OF[id]!;
       if (sea.length) {
-        out.push({ c: 'lay', card: id, at: any(sea) });
+        if (canLay(v, k)) out.push({ c: 'lay', card: id, at: any(sea) });
         if (supply(v)) {
           if (v.rule.scrap === 'build') out.push({ c: 'scrap', card: id });
-          else if (canFloat(v)) out.push({ c: 'scrap', card: id, at: some(1 + Math.floor(rnd() * 2), sea) });
+          else out.push({ c: 'scrap', card: id, at: some(1 + Math.floor(rnd() * 2), sea) });
         }
       }
       if (!canUse(k)) continue;

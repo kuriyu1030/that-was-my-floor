@@ -1,6 +1,6 @@
 // この端末に残す好みと記録
-export interface Prefs { name: string; who: number; bgm: number; sfx: number; /** 見せる速さ。0=ゆっくり、1=ふつう、2=はやい */ pace: 0 | 1 | 2; askEnd: boolean; calm: boolean }
-const base: Prefs = { name: '', who: 0, bgm: 0.6, sfx: 0.8, pace: 1, askEnd: false, calm: matchMedia('(prefers-reduced-motion: reduce)').matches };
+export interface Prefs { name: string; who: number; bgm: number; sfx: number; /** 見せる速さ。0=ゆっくり、1=ふつう、2=はやい */ pace: 0 | 1 | 2; /** することがなくなった番を、自動で終えるか */ autoEnd: boolean; calm: boolean }
+const base: Prefs = { name: '', who: 0, bgm: 0.6, sfx: 0.8, pace: 1, autoEnd: false, calm: matchMedia('(prefers-reduced-motion: reduce)').matches };
 const read = <T extends object>(key: string, init: T): T => {
   try {
     return { ...init, ...(JSON.parse(localStorage.getItem(key) ?? '{}') as Partial<T>) };
