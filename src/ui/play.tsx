@@ -234,9 +234,9 @@ function Steps({ step, net }: { step: number; net: boolean }) {
 /** 実況の札。だれが何をしたかを、顔と札の絵つきで伝える。押すと、待たずに次へ */
 function CastBar({ g, c, wide }: { g: Game; c: Cast & { key: number }; wide?: boolean }) {
   return (
-    <div class={`cast ${wide ? 'wide' : ''}`}>
+    <div class={`cast ${wide ? 'wide' : ''} ${c.text.length > 24 ? 'long' : ''}`}>
       <div class="in" key={c.key}>
-        {c.seats.length > 0 && <span class="who">{c.seats.slice(0, 4).map((i) => <span key={i}><Head who={g.host.players[i]!.who} size={42} /><Flag i={i} /></span>)}</span>}
+        {c.seats.length > 0 && <span class={`who n${Math.min(4, c.seats.length)}`}>{c.seats.slice(0, 4).map((i) => <span key={i}><Head who={g.host.players[i]!.who} size={42} /><Flag i={i} /></span>)}</span>}
         <p role="status" aria-live="polite">{c.text}</p>
         {c.kind && <Pic k={c.kind} />}
       </div>

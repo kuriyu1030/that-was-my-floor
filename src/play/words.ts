@@ -59,14 +59,15 @@ const SKY: Record<Weather, string> = {
 /** 出来事を1行の文にする。記録と読み上げに使う。all は遊んでいる人数 */
 export function tell(ev: Ev, name: (i: number) => string, all: number): string | null {
   const n = (i: number): string => name(i);
+  const isle = (list: readonly number[], and: string): string => `${list.length === all && all > 1 ? 'みんな' : list.map(n).join(and)}の島`;
   switch (ev.e) {
     case 'day': return `${ev.day}日目の朝。`;
-    case 'sky': return `${ev.seats.length === all ? 'みんな' : ev.seats.map(n).join('と')}の島${SKY[ev.sky]}。`;
+    case 'sky': return `${isle(ev.seats, 'と')}${SKY[ev.sky]}。`;
     case 'gain': return !ev.water && !ev.food ? null : `${n(ev.seat)}の${[ev.water ? `水が${ev.water}` : '', ev.food ? `食料が${ev.food}` : ''].filter(Boolean).join('、')}増えた。`;
     case 'trader': return ev.lost ? `${n(ev.seat)}が漂流商人に${KIND[ev.lost].name}を渡した${ev.got ? `。代わりは${KIND[ev.got].name}` : ''}。` : null;
     case 'peek': return ev.at === null ? null : `${n(ev.seat)}が箱を1つのぞいた${ev.kind ? `。中身は${KIND[ev.kind].name}` : ''}。`;
     case 'drift': return `${n(ev.seat)}の島に箱が流れ着いた。`;
-    case 'nodrift': return ev.why === 'fog' ? null : ev.why === 'port' ? `${ev.seats.map(n).join('、')}の島には港がなく、何も流れ着かなかった。` : `${ev.seats.map(n).join('、')}の島には、もう箱の流れ着く場所がない。`;
+    case 'nodrift': return ev.why === 'fog' ? null : ev.why === 'port' ? `${isle(ev.seats, '、')}には港がなく、何も流れ着かなかった。` : `${isle(ev.seats, '、')}には、もう箱の流れ着く場所がない。`;
     case 'take': return `${n(ev.seat)}が${ev.up && ev.kind ? KIND[ev.kind].name : '伏せた箱'}を取った${!ev.up && ev.kind ? `。中身は${KIND[ev.kind].name}` : ''}。`;
     case 'float': return `${n(ev.seat)}が箱を${ev.at.length}つ浮かべた。`;
     case 'rest': return `${n(ev.seat)}は行動を見送った。`;
