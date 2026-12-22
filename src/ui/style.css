@@ -7,10 +7,12 @@
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #2b8a88; color: var(--sumi); overscroll-behavior: none; }
-body { font: 15px/1.55 Katsuji, 'Hiragino Kaku Gothic ProN', 'Yu Gothic', sans-serif; font-feature-settings: 'palt'; -webkit-text-size-adjust: 100%; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+body { font: 15px/1.55 Katsuji, 'Hiragino Kaku Gothic ProN', 'Yu Gothic', sans-serif; -webkit-text-size-adjust: 100%; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #sea { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 /* つまむ操作は盤だけに効かせる。画面ごと拡大されると、戻し方が分からなくなる */
 #app { position: fixed; inset: 0; pointer-events: none; touch-action: none; }
+/* font と同じ所に書くと、組み立てのときに順番が入れ替わって打ち消される */
+#app { font-feature-settings: 'palt'; }
 img { -webkit-user-drag: none; }
 button, input { font: inherit; color: inherit; }
 button { appearance: none; background: none; border: 0; padding: 0; cursor: pointer; pointer-events: auto; touch-action: manipulation; }

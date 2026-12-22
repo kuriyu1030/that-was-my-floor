@@ -583,7 +583,7 @@ export function Play({ g, onMenu, onOver }: { g: Game; onMenu: () => void; onOve
         </Paper>
       )}
       {open === 'say' && <Paper title="ひとこと" onClose={() => setOpen(null)}><div class="says">{SAY.map((x, i) => <button type="button" key={x} class={i === 0 ? 'main' : ''} onClick={() => { setOpen(null); g.host.say(i); }}>{x}</button>)}</div></Paper>}
-      {open === 'log' && <Paper title="これまで" onClose={() => setOpen(null)} class="log"><ol>{[...g.log].reverse().map((l, i) => <li key={g.log.length - i} class={l.ev}>{l.ev === 'day' ? <b>{l.text}</b> : l.text}</li>)}</ol></Paper>}
+      {open === 'log' && <Paper title="これまで" onClose={() => setOpen(null)} class="log"><ol>{[...g.log].reverse().map((l, i) => <li key={g.log.length - i} class={`ev-${l.ev}`}>{l.ev === 'day' ? <b>{l.text}</b> : l.text}</li>)}</ol></Paper>}
     </div>
   );
 }
