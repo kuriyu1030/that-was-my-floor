@@ -2,7 +2,7 @@
 import { FOLK } from '../cpu/folk.ts';
 import { KIND_OF, KINDS } from '../rules/cards.ts';
 import type { Kind } from '../rules/cards.ts';
-import { at as cellAt, cx, cy } from '../rules/grid.ts';
+import { SOS, at as cellAt, cx, cy } from '../rules/grid.ts';
 import type { Floor } from '../rules/grid.ts';
 import type { State } from '../rules/state.ts';
 import atlas from './board.json' with { type: 'json' };
@@ -55,7 +55,7 @@ export interface Doll {
 }
 interface Bit { name: string; x: number; y: number; z: number; vx: number; vy: number; vz: number; g: number; rot: number; vr: number; k: number; life: number; age: number; tint: [number, number, number]; fade: boolean }
 /** 一時的に描く絵 */
-export interface Prop { name: string; x: number; y: number; z: number; k: number; kx: number; rot: number; a: number; front: boolean; kind?: Kind }
+export interface Prop { name: string; x: number; y: number; z: number; k: number; kx: number; rot: number; a: number; front: boolean; under?: boolean; kind?: Kind; keep?: boolean }
 
 export class Stage {
   readonly tw = new Tweens();
@@ -70,6 +70,8 @@ export class Stage {
   /** 画面のうち、盤に使える余白（CSS画素） */
   pad = { t: 0, r: 0, b: 0, l: 0 };
   free = false;
+  /** 箱のほかに、画面に入れておきたいマス */
+  extra: number[] = [];
   hour: Hour = 'am';
   private pal: Palette = HOURS.am;
   rain = 0;
@@ -129,6 +131,17 @@ export class Stage {
     this.tex = this.images.map((im) => texture(gl, im));
   }
 
+  /** 後から要る絵を読み込む */
+  private asked = new Set<string>();
+  want(slot: number, name: string): void {
+    if (this.asked.has(name)) return;
+    this.asked.add(name);
+    void picture(`/art/${name}.webp`).then((im) => {
+      this.images[slot] = im;
+      this.tex[slot] = texture(this.gl, im);
+    }).catch(() => this.asked.delete(name));
+  }
+
   /** 重い端末では、細かさを下げる */
   private pace(dt: number): void {
     this.slow = this.slow * 0.97 + (dt > 27 ? 1 : 0) * 0.03;
@@ -162,6 +175,8 @@ export class Stage {
 
   /** 状態にぴったり合わせる */
   sync(v: State, me: number, looks: number[]): void {
+    // 迎えの船に乗った人は、もう盤にいない
+    const home = v.phase.t === 'over' ? v.phase.result.lines.filter((l) => l.saved).map((l) => l.seat) : [];
     for (const c of this.crates.keys()) if (!v.floors[c]) this.crates.delete(c);
     for (const k in v.floors) {
       const c = Number(k);
@@ -172,13 +187,33 @@ export class Stage {
     v.seats.forEach((p, i) => {
       const d = this.dolls[i];
       const base: Face = p.tired >= 2 ? 3 : 0;
-      if (!d) this.dolls[i] = { seat: i, who: looks[i] ?? 0, cell: p.at, x: 0, y: 0, z: 0, sx: 1, sy: 1, tilt: 0, nod: 0, k: 1, a: 1, face: base, base, blink: rnd(1, 4), net: p.snare >= 0 ? 1 : 0, off: false };
-      else Object.assign(d, { who: looks[i] ?? d.who, cell: p.at, base, face: d.face === d.base ? base : d.face, net: p.snare >= 0 ? 1 : 0, z: 0, sx: 1, sy: 1, tilt: 0, k: 1, a: 1, off: false });
+      if (!d) this.dolls[i] = { seat: i, who: looks[i] ?? 0, cell: p.at, x: 0, y: 0, z: 0, sx: 1, sy: 1, tilt: 0, nod: 0, k: 1, a: 1, face: base, base, blink: rnd(1, 4), net: p.snare >= 0 ? 1 : 0, off: home.includes(i) };
+      else Object.assign(d, { who: looks[i] ?? d.who, cell: p.at, base, face: d.face === d.base ? base : d.face, net: p.snare >= 0 ? 1 : 0, z: 0, sx: 1, sy: 1, tilt: 0, k: 1, a: 1, off: home.includes(i) });
     });
     this.dolls.length = v.n;
     for (const d of this.dolls) [d.x, d.y] = this.stand(d.seat, d.cell);
+    for (const p of this.props) if (!p.keep) this.props.delete(p);
+    v.seats.forEach((p, i) => { if (p.booked === 'yes' && v.phase.t !== 'over') this.flag(i); });
+    this.ropes.clear();
+  }
+  /** 席の旗。帰りの船を押さえた印に、SOSの床へ立てる */
+  flag(seat: number): Prop {
+    const name = `flag${seat}`;
+    for (const p of this.props) if (p.name === name) return p;
+    return this.prop(name, wx(SOS) - 30 + seat * 20, wy(SOS) - 26, 24, { k: 0.8, front: false, keep: true });
+  }
+  /** 盤を片づけて、次の対局に備える */
+  clear(): void {
+    this.tw.finish();
+    this.crates.clear();
+    this.dolls = [];
     this.props.clear();
     this.ropes.clear();
+    this.bits = [];
+    this.rips = [];
+    this.fog = this.flash = 0;
+    this.extra = [];
+    this.free = false;
   }
 
   /** 同じ床に何人もいるときは、少しずつずれて立つ */
@@ -205,13 +240,14 @@ export class Stage {
   /** 盤全体が入る位置と拡大率 */
   private fit(cells?: number[]): { x: number; y: number; z: number } {
     const list = cells ?? [...this.crates.keys(), ...this.dolls.map((d) => d.cell)];
+    const more = cells ? [] : this.extra;
     if (!list.length) return { x: 0, y: 0, z: 0.8 };
     const xs = list.map(wx);
     const ys = list.map(wy);
-    const x0 = Math.min(...xs) - GX * 1.12;
-    const x1 = Math.max(...xs) + GX * 1.12;
-    const y0 = Math.min(...ys) - GY * 1.5;
-    const y1 = Math.max(...ys) + GY * 1.35;
+    const x0 = Math.min(Math.min(...xs) - GX * 1.12, ...more.map((c) => wx(c) - GX * 0.62));
+    const x1 = Math.max(Math.max(...xs) + GX * 1.12, ...more.map((c) => wx(c) + GX * 0.62));
+    const y0 = Math.min(Math.min(...ys) - GY * 1.5, ...more.map((c) => wy(c) - GY * 0.75));
+    const y1 = Math.max(Math.max(...ys) + GY * 1.35, ...more.map((c) => wy(c) + GY * 0.7));
     const w = Math.max(80, this.w - this.pad.l - this.pad.r);
     const h = Math.max(80, this.h - this.pad.t - this.pad.b);
     const z = Math.min(1.28, Math.max(0.3, Math.min(w / (x1 - x0), h / (y1 - y0))));
@@ -449,13 +485,14 @@ export class Stage {
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     const cv = [X, Y, (2 * z) / this.w, (2 * z) / this.h] as const;
     const light = this.pal.light as [number, number, number];
+    for (const p of this.props) if (p.under) this.drawProp(p);
     for (const c of crates) if (c.z <= 2) this.drawCrate(c);
-    const back = [...this.props].filter((p) => !p.front);
+    const back = [...this.props].filter((p) => !p.front && !p.under);
     for (const p of back) this.drawProp(p);
     for (const c of crates) if (c.z > 2) this.drawCrate(c);
     for (const r of this.ropes) this.rope(r.x0, r.y0, r.x1, r.y1, r.a);
     for (const d of [...this.dolls].sort((a, b) => a.y - b.y)) if (!d.off) this.drawDoll(d);
-    for (const p of this.props) if (p.front) this.drawProp(p);
+    for (const p of this.props) if (p.front && !p.under) this.drawProp(p);
     for (const b of this.bits) this.spr(b.name, b.x, b.y - b.z, 24, 24, b.k * (b.fade ? 1 - (b.age / b.life) ** 3 * 0.7 : 1), b.rot, b.fade ? Math.min(1, (1 - b.age / b.life) * 2.4) : 1, undefined, b.tint);
     this.batch.flush(cv, light, this.tex);
     this.sea.veil(view, canvas.width, canvas.height, this.calm ? 0 : this.time, this.rain, this.fog, this.flash, this.rough);
@@ -469,6 +506,11 @@ export class Stage {
       const u = (i % 4) / 4;
       const v = Math.floor(i / 4) / 3;
       this.put(p.x, y, w, w, w / 2, w / 2, p.kx, 1, p.rot, [u, v, u + 0.25, v + 1 / 3], 1, p.a);
+      return;
+    }
+    if (p.name === 'ship') {
+      this.want(3, 'ship');
+      this.put(p.x, y, 330, 200, 165, 130, p.k, p.k, p.rot, [0, 0, 1, 1], 3, p.a);
       return;
     }
     const f = FRAMES[p.name];

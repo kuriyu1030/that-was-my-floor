@@ -100,8 +100,36 @@ export const icon = (s: Sheet, name: string): void => {
 };
 
 /** 紙のざらつき。並べて敷く 128×128 */
-export function grain(s: Sheet): void {
-  s.base(PAPER, (g) => box(g, 0, 0, 128, 128), { rough: 0, wear: 0 });
+export function grain(size: number): OffscreenCanvas {
+  // 端と端がつながる模様。粗い目と細かい目を重ねる
+  const c = new OffscreenCanvas(size, size);
+  const g = c.getContext('2d')!;
+  const im = g.createImageData(size, size);
+  const hash = (x: number, y: number, n: number): number => {
+    let h = Math.imul(x * 374761393 + y * 668265263 + n * 1274126177, 1);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  };
+  const soft = (t: number): number => t * t * (3 - 2 * t);
+  const noise = (x: number, y: number, n: number, seed: number): number => {
+    const [fx, fy] = [(x / size) * n, (y / size) * n];
+    const [ix, iy] = [Math.floor(fx), Math.floor(fy)];
+    const [u, v] = [soft(fx - ix), soft(fy - iy)];
+    const h = (a: number, b: number): number => hash((ix + a) % n, (iy + b) % n, seed);
+    return (h(0, 0) * (1 - u) + h(1, 0) * u) * (1 - v) + (h(0, 1) * (1 - u) + h(1, 1) * u) * v;
+  };
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const v = (noise(x, y, 6, 1) - 0.5) * 5 + (noise(x, y, 34, 2) - 0.5) * 5 + (noise(x, y, 96, 3) - 0.5) * 7 + (hash(x, y, 4) - 0.5) * 7 + (hash(x, y, 5) > 0.9985 ? -20 : 0);
+      const i = (y * size + x) * 4;
+      im.data[i] = 243 + v;
+      im.data[i + 1] = 231 + v;
+      im.data[i + 2] = 203 + v * 1.2;
+      im.data[i + 3] = 255;
+    }
+  }
+  g.putImageData(im, 0, 0);
+  return c;
 }
 
 /** アプリの絵柄 512。safe なら縁を広くとる */

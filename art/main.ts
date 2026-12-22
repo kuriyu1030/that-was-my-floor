@@ -162,7 +162,7 @@ const JOBS: Record<string, () => Promise<Out[]>> = {
     return Promise.all([
       ...Object.entries(FRAMES).map(async ([k, d]) => ({ name: `f-${k}.webp`, data: await url(make(FRAME, FRAME, 3, d), WEBP, 0.92) })),
       ...([['go', '#2f9a5a'], ['take', INK.shu], ['sea', '#ffffff'], ['aim', INK.yama]] as const).map(async ([k, c]) => ({ name: `m-${k}.webp`, data: await url(make(108, 94, 3, (s) => mark(s, c)), WEBP, 0.9) })),
-      { name: 'grain.webp', data: await url(make(128, 128, 2, grain, 0.11), WEBP, 0.8) },
+      { name: 'grain.webp', data: await url(grain(384), WEBP, 0.86) },
     ]);
   },
   async icons() {
