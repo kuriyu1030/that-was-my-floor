@@ -91,7 +91,11 @@ export class Stage {
   private ripAt = 0;
   private rips: { x: number; y: number; age: number }[] = [];
   private last = 0;
-  private slow = 0;
+  private beats: number[] = [];
+  private span = 0;
+  /** これより遅いコマが続いたら、重いとみなす（ミリ秒） */
+  private limit = 27;
+  private trial: { from: number; mid: number; n: number } | null = null;
   private raf = 0;
   private dead = false;
   time = 0;
@@ -117,6 +121,8 @@ export class Stage {
       if (gap < (rest ? 29 : 10)) return;
       this.last = now;
       if (!rest) this.pace(gap);
+      // 休みのはずなのに遅いときは、しばらく続けて描いて、本当に重いのかを量る
+      else if (gap > 60) this.touched = now;
       this.tick(Math.min(60, gap));
     };
     this.raf = requestAnimationFrame(loop);
@@ -151,14 +157,34 @@ export class Stage {
     }).catch(() => this.asked.delete(name));
   }
 
-  /** 重い端末では、細かさを下げる */
-  private pace(dt: number): void {
-    this.slow = this.slow * 0.97 + (dt > 27 ? 1 : 0) * 0.03;
-    if (this.slow > 0.62 && this.maxDpr > 1.1 && this.time > 4) {
-      this.maxDpr = Math.max(1, this.maxDpr - 0.5);
-      this.slow = 0;
+  /**
+   * 重い端末では、細かさを下げる。2段下げても速くならなければ、省電力などで回数のほうが
+   * 抑えられているので、元の細かさに戻して、その速さをふつうとみなす。
+   */
+  private pace(gap: number): void {
+    if (this.time < 3) return;
+    this.beats.push(gap);
+    this.span += gap;
+    if (this.beats.length < 40 && (this.beats.length < 4 || this.span < 1200)) return;
+    const mid = this.beats.sort((a, b) => a - b)[this.beats.length >> 1]!;
+    this.beats = [];
+    this.span = 0;
+    if (mid <= this.limit) { this.trial = null; return; }
+    const t = this.trial;
+    const lower = [2, 1.5, 1, 0.75, 0.5].find((x) => x < this.dpr - 0.01);
+    if (t && mid < t.mid * 0.8) this.trial = null;
+    else if (t && (t.n > 1 || !lower)) {
+      this.maxDpr = t.from;
+      this.limit = t.mid * 1.35;
+      this.trial = null;
       this.resize();
+      return;
     }
+    if (!lower) return;
+    this.trial ??= { from: this.dpr, mid, n: 0 };
+    this.trial.n++;
+    this.maxDpr = lower;
+    this.resize();
   }
 
   resize(): void {
