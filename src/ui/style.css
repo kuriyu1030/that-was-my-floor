@@ -153,7 +153,7 @@ p, dd, li, .toast { word-break: auto-phrase; text-wrap: pretty; }
 .late { color: #9c2b17; font-size: 13px; margin-top: 8px !important; }
 .badges { position: absolute; right: 5px; top: 4px; display: flex; gap: 2px; color: #6b665a; }
 
-.tray { --side: bottom; --lip: 33; position: absolute; z-index: 12; left: 0; right: 0; bottom: 0; margin: auto; width: 100%; max-width: 640px; padding: 8px calc(10px + var(--sr)) calc(8px + var(--sb)) calc(10px + var(--sl)); border: 0 solid transparent; border-image: url(/art/f-paper.webp) 72 / 22px / 4px 6px 12px; background: var(--paper) url(/art/grain.webp) 0 0 / 192px; pointer-events: auto; }
+.tray { --side: bottom; --lip: 41; position: absolute; z-index: 12; left: 0; right: 0; bottom: 0; margin: auto; width: 100%; max-width: 640px; padding: 8px calc(10px + var(--sr)) calc(8px + var(--sb)) calc(10px + var(--sl)); border: 0 solid transparent; border-image: url(/art/f-paper.webp) 72 / 22px / 4px 6px 12px; background: var(--paper) url(/art/grain.webp) 0 0 / 192px; pointer-events: auto; }
 .tray .hint { font-size: 14.5px; line-height: 1.35; min-height: 20px; text-align: center; }
 /* 自分が決める番だと、ひと目で分かるように */
 .cue { position: absolute; left: 14px; bottom: calc(100% + 1px); padding: 4px 15px 5px; font: 400 18px/1.15 Kanban; color: #fff8e6; background: var(--shu); border: 2.4px solid var(--sumi); border-bottom: 0; border-radius: 7px 7px 0 0; transform-origin: bottom; white-space: nowrap; animation: cue .36s cubic-bezier(.2, 1.9, .4, 1); }
@@ -197,7 +197,7 @@ p, dd, li, .toast { word-break: auto-phrase; text-wrap: pretty; }
 @keyframes shake { 20%, 60% { transform: translateX(-6px) rotate(-4deg); } 40%, 80% { transform: translateX(6px) rotate(1deg); } }
 
 /* ---- 実況の札。手元のふちに掛ける */
-.cast { position: absolute; z-index: 3; left: 7px; right: 7px; bottom: calc(100% - 31px); min-height: 57px; display: flex; align-items: stretch; color: var(--paper); border: 0 solid transparent; border-image: url(/art/f-dark.webp) 72 fill / 18px / 2px; animation: hang .24s ease-out; }
+.cast { position: absolute; z-index: 3; left: 7px; right: 7px; bottom: calc(100% - 21px); min-height: 55px; display: flex; align-items: stretch; color: var(--paper); border: 0 solid transparent; border-image: url(/art/f-dark.webp) 72 fill / 18px / 2px; animation: hang .24s ease-out; }
 @keyframes hang { from { transform: translateY(16px); opacity: 0; } }
 .cast .in { flex: 1; min-width: 0; display: flex; align-items: center; gap: 11px; padding: 6px 0 8px 12px; animation: cast .28s cubic-bezier(.2, 1.3, .4, 1); }
 @keyframes cast { from { transform: translateY(13px); opacity: 0; } }
@@ -283,7 +283,7 @@ p, dd, li, .toast { word-break: auto-phrase; text-wrap: pretty; }
   .pop { max-width: min(262px, calc(100vw - min(318px, 42vw) - 158px - var(--sl))); } .tops { display: grid !important; grid-template-columns: 1fr 1fr; gap: 0 22px; } .tops li:nth-child(2) { border-top: 0 !important; }
   .yuka.side { left: 50%; right: auto; bottom: auto; top: 0; transform: translateX(-50%) rotate(-1.2deg); min-height: 44px; padding: 5px 14px 8px; font-size: 16px; border-image-width: 12px; } .tray:has(.yuka.side) .hint { visibility: hidden; }
   .yuka:not(.side) { flex: 1 1 100%; min-height: 48px; font-size: 21px; }
-  .cast:not(.wide) { position: relative; left: 0; right: 0; bottom: 0; flex: none; margin: -2px -4px 0 -6px; } .tray:has(> .cast) .hint { display: none; } .tray .hint.gone { min-height: 55px; } .cast p { font-size: 15.5px; } .cast.long:not(.wide) p { font-size: 14px; line-height: 1.3; }
+  .cast:not(.wide) { position: relative; left: 0; right: 0; bottom: 0; flex: none; margin: -2px -4px 4px -6px; } .tray:has(> .cast) .hint { display: none; } .tray .hint.gone { min-height: 55px; } .cast p { font-size: 15.5px; } .cast.long:not(.wide) p { font-size: 14px; line-height: 1.3; }
   .finale .tray { transform: translateX(calc(100% + 40px)); } .finale .days, .finale .mates { transform: translateX(-190px); }
   .toast { top: 12px; left: calc((100vw - min(318px, 42vw) + 118px + var(--sl)) / 2); max-width: calc(100vw - min(318px, 42vw) - 190px - var(--sl)); padding: 8px 15px 9px; }
   .hand { min-height: 86px; } .wish { width: 42px; }
