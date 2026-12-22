@@ -39,11 +39,14 @@ p, dd, li, .toast { word-break: auto-phrase; text-wrap: pretty; }
 /* ---- 押すもの */
 .btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 48px; min-width: 48px; padding: 0 14px 4px; font-family: Kanban, Katsuji, sans-serif; font-size: 19px; line-height: 1.05; letter-spacing: .02em; border: 0 solid transparent; border-image: url(/art/f-kami.webp) 72 fill / 16px / 0; transition: transform .07s, filter .15s; white-space: nowrap; }
 .btn > span { position: relative; }
+/* 枠は9つに切って伸ばすので、画面の倍率によっては継ぎ目に下の色がのぞく。同じ色を敷いておく */
+.btn, .round, .strip, .mate, .pop, .toast, .yuka, .again { --fill: #f3e7cb; background: linear-gradient(var(--fill), var(--fill)) 50% 36% / calc(100% - 10px) calc(100% - 12px) no-repeat; }
+.btn, .round { --fill: #f9f3e0; } .btn.shu, .yuka { --fill: #d6442b; } .btn.ai { --fill: #1d4d78; } .btn.yama, .again { --fill: #e7a82a; } .btn.matsu { --fill: #3e794c; } .toast { --fill: #1d2933; }
 .btn.shu { border-image-source: url(/art/f-shu.webp); color: #fff8e6; }
 .btn.ai { border-image-source: url(/art/f-ai.webp); color: #fff8e6; }
 .btn.yama { border-image-source: url(/art/f-yama.webp); }
 .btn.matsu { border-image-source: url(/art/f-matsu.webp); color: #fff8e6; }
-.btn.bare { border-image: none; }
+.btn.bare { border-image: none; background: none; }
 .btn:active:not(.off) { transform: translateY(2px) scale(.985); filter: brightness(.94); }
 .btn.off { filter: grayscale(.7) opacity(.5); }
 .btn.small { min-height: 44px; font-size: 16px; padding: 0 8px 4px; }
@@ -69,6 +72,7 @@ p, dd, li, .toast { word-break: auto-phrase; text-wrap: pretty; }
 /* ---- 札 */
 .card { position: relative; display: block; flex: none; width: 74px; padding: 4px 4px 3px; background: var(--paper); border: 2px solid var(--sumi); border-radius: 6px; box-shadow: 0 2px 0 rgb(31 42 51 / .55); text-align: center; transition: transform .16s cubic-bezier(.2, 1.4, .4, 1); }
 .card b { display: block; font-family: Kanban; font-size: 15px; line-height: 1.25; white-space: nowrap; overflow: hidden; }
+.card b.long { margin: 0 -9px; transform: scaleX(.82); }
 .card .pt { position: absolute; left: -7px; top: -8px; width: 25px; height: 25px; display: grid; place-items: center; font: 400 17px/1 Kanban; font-style: normal; color: #fff8e6; background: var(--shu); border: 2px solid var(--sumi); border-radius: 50%; }
 .card .pt.wish { background: var(--matsu); }
 .card .seen { position: absolute; right: 5px; top: 5px; padding: 1px; color: var(--sumi); filter: drop-shadow(0 0 1px var(--paper)) drop-shadow(0 0 1px var(--paper)); }
@@ -191,7 +195,7 @@ p, dd, li, .toast { word-break: auto-phrase; text-wrap: pretty; }
 .toolcard .pic { width: 84px; flex: none; } .toolcard b { display: block; font: 400 21px/1.25 Kanban; } .toolcard small { display: block; font-size: 13.5px; line-height: 1.45; } .toolcard em { font-style: normal; font-size: 12.5px; color: #9c2b17; }
 .toolcard.on { outline: 4px solid var(--shu); outline-offset: -1px; }
 @media (min-width: 700px) { .three { grid-template-columns: repeat(3, 1fr); } .toolcard { flex-direction: column; } .toolcard .pic { width: 128px; } }
-.offer { display: flex; gap: 14px; align-items: flex-start; } .offer .swap { flex: 1; }
+.offer { display: flex; gap: 14px; align-items: flex-start; } .offer .swap { flex: 1; display: flex; flex-wrap: wrap; gap: 4px 10px; } .swap > div { flex: 1 1 auto; } .swap > div + div { padding-left: 14px; border-left: 2px dashed rgb(31 42 51 / .35); }
 .lot { display: inline-flex; align-items: center; gap: 3px; font: 400 28px/1 Kanban; align-self: center; }
 .deal .side { padding: 4px 0 8px; } .deal .side + .side { border-top: 2px dashed rgb(31 42 51 / .4); padding-top: 10px; }
 .deal h3 { font: 400 19px/1.3 Kanban; display: flex; align-items: center; }

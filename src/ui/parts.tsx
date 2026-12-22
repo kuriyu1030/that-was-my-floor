@@ -50,7 +50,7 @@ export function Card({ k, wish, open, on, onClick, small, tag, label }: { k: Kin
   const body = (
     <>
       {k ? <Pic k={k} /> : <span class="pic back" />}
-      <b>{k ? KIND[k].name : '？'}</b>
+      <b class={k && KIND[k].name.length > 4 ? 'long' : ''}>{k ? KIND[k].name : '？'}</b>
       {(k === 'G' || wish) && <em class={wish && k !== 'G' ? 'pt wish' : 'pt'}>3</em>}
       {open && <Icon n="eye" size={14} class="seen" />}
       {tag && <small>{tag}</small>}
@@ -62,8 +62,9 @@ export function Card({ k, wish, open, on, onClick, small, tag, label }: { k: Kin
 }
 
 /** 手前に出す紙。外を押すか Esc で閉じる */
-export function Paper({ title, children, onClose, wide, class: c, foot }: { title?: string; children: ComponentChildren; onClose?: (() => void) | undefined; wide?: boolean; class?: string; foot?: ComponentChildren }) {
+export function Paper({ title, children, onClose, wide, class: c, foot, sudden }: { title?: string; children: ComponentChildren; onClose?: (() => void) | undefined; wide?: boolean; class?: string; foot?: ComponentChildren; /** 自分で開いたのではない紙。盤を押そうとした指が当たらないように、出た直後は受け付けない */ sudden?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  const born = useRef(performance.now());
   useEffect(() => {
     const was = document.activeElement as HTMLElement | null;
     ref.current?.focus({ preventScroll: true });
@@ -80,7 +81,7 @@ export function Paper({ title, children, onClose, wide, class: c, foot }: { titl
     };
   }, []);
   return (
-    <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) onClose?.(); }}>
+    <div class="veil" onClickCapture={(e) => { if (sudden && performance.now() - born.current < 450) e.stopPropagation(); }} onClick={(e) => { if (e.target === e.currentTarget) onClose?.(); }}>
       <div class={`sheet ${wide ? 'wide' : ''} ${c ?? ''}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref}>
         {title && <h2>{title}</h2>}
         {onClose && <button type="button" class="x" aria-label="閉じる" onClick={() => { snd('tap'); onClose(); }}><Icon n="close" size={18} /></button>}

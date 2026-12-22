@@ -5,6 +5,7 @@ import { decide } from '../src/cpu/brain.ts';
 import { waiting } from '../src/rules/can.ts';
 import type { Cmd } from '../src/rules/flow.ts';
 import type { State } from '../src/rules/state.ts';
+import { WIRE } from '../src/net/wire.ts';
 import type { Down, RoomInfo, Up } from '../src/net/wire.ts';
 
 const BASE = process.argv[2] ?? 'http://127.0.0.1:8787';
@@ -28,6 +29,7 @@ class Bot {
   n = 0;
   no: string[] = [];
   gone = '';
+  old = false;
   said: number[] = [];
   poked = 0;
   evs = 0;
@@ -45,7 +47,7 @@ class Bot {
     this.name = name;
     this.key = `${name}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
   }
-  async open(who = 0): Promise<this> {
+  async open(who = 0, v = WIRE): Promise<this> {
     this.ws = new WebSocket(`${BASE.replace('http', 'ws')}/api/room/${this.code}`);
     this.ws.onmessage = (e) => {
       const raw = String(e.data);
@@ -55,7 +57,7 @@ class Bot {
     };
     this.ws.onclose = (e) => { this.closed = e.code; };
     await new Promise<void>((ok, no) => { this.ws.onopen = () => ok(); this.ws.onerror = () => no(new Error('つながらない')); });
-    this.up({ t: 'hi', key: this.key, name: this.name, who });
+    this.up({ t: 'hi', v, key: this.key, name: this.name, who });
     return this;
   }
   up(u: Up): void {
@@ -66,7 +68,7 @@ class Bot {
   }
   private got(m: Down): void {
     if (m.t === 'room') this.room = m.room;
-    else if (m.t === 'gone') this.gone = m.why;
+    else if (m.t === 'gone') { this.gone = m.why; this.old = !!m.old; }
     else if (m.t === 'no') this.no.push(m.why);
     else if (m.t === 'say') this.said.push(m.i);
     else if (m.t === 'poke') this.poked++;
@@ -234,10 +236,22 @@ async function away(): Promise<string> {
   return `席を外した人: ${s.toFixed(0)}秒で代打`;
 }
 
+/** 前の版の端末は、席に着かせずに読み込み直しを勧める */
+async function past(): Promise<string> {
+  const code = await make();
+  const a = await new Bot(code, '新').open();
+  const b = await new Bot(code, '旧').open(1, WIRE - 1);
+  await until(() => b.closed > 0, '古い端末が断られない', 4000);
+  must(b.old && !b.room, '古い端末に、読み込み直しを勧めていない');
+  must(a.room?.seats.length === 1, '古い端末が席に着いた');
+  a.up({ t: 'bye' });
+  return `古い端末: 「${b.gone}」`;
+}
+
 const t0 = Date.now();
 const jobs: [string, () => Promise<string>][] = [
   ['2人', () => full(2, 0, 'six')], ['4人', () => full(4, 0, 'six')], ['3人とCPU', () => full(3, 1, 'six')], ['1人とCPU', () => full(1, 3, 'six')], ['4人10日', () => full(4, 0, 'ten')],
-  ['乱暴', rough], ['席を外す', away],
+  ['乱暴', rough], ['席を外す', away], ['古い端末', past],
 ];
 const out = await Promise.all(jobs.map(([n, f]) => f().catch((e: unknown) => { bad.push(`${n}: ${(e as Error).message}`); return `${n}: 失敗`; })));
 console.log(out.join('\n'));

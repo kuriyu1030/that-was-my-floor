@@ -28,7 +28,8 @@ export default {
     const from = req.headers.get('origin');
     if (from) {
       const h = URL.canParse(from) ? new URL(from) : null;
-      if (!h || (h.host !== url.host && !['localhost', '127.0.0.1'].includes(h.hostname))) return json({ why: 'よそからは使えません' }, 403);
+      const near = (x: string): boolean => x === 'localhost' || x === '127.0.0.1';
+      if (!h || (h.host !== url.host && !(near(h.hostname) && near(url.hostname)))) return json({ why: 'よそからは使えません' }, 403);
     }
     const ip = req.headers.get('cf-connecting-ip') ?? 'local';
     if (url.pathname === '/api/room' && req.method === 'POST') {

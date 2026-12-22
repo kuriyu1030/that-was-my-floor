@@ -402,7 +402,7 @@ function Prompts({ g }: { g: Game }) {
   }
   if (u?.t === 'craneAsk' && u.who === me) {
     return (
-      <Paper title={`${g.name(p.seat)}からの誘い`} class="reply">
+      <Paper title={`${g.name(p.seat)}からの誘い`} class="reply" sudden>
         <div class="offer"><Head who={g.host.players[p.seat]!.who} size={64} /><p>二人用クレーンで荷を3つ揚げます。{g.name(p.seat)}が先に1つ、あなたが次に1つ取ります。</p></div>
         <div class="acts"><Btn tone="shu" icon="check" onClick={() => void g.act({ c: 'reply', ok: true })}>手伝う</Btn><Btn icon="close" onClick={() => void g.act({ c: 'reply', ok: false })}>断る</Btn></div>
       </Paper>
@@ -411,7 +411,7 @@ function Prompts({ g }: { g: Game }) {
   const pick = u?.t === 'crane' && (u.mine ? p.seat : u.who) === me ? u.cards : u?.t === 'dive' && p.seat === me ? u.cards : null;
   if (pick) {
     return (
-      <Paper title={u!.t === 'dive' ? '海の底で見つけた荷' : 'クレーンで揚げた荷'} class="reply">
+      <Paper title={u!.t === 'dive' ? '海の底で見つけた荷' : 'クレーンで揚げた荷'} class="reply" sudden>
         <p>1つ取ります。</p>
         <div class="row cards mid">{pick.map((id) => <Card key={id} k={KIND_OF[id]!} wish={KIND_OF[id] === g.self.wish} onClick={() => void g.act({ c: 'pick', card: id })} />)}</div>
         <div class="dim list">{[...new Set(pick.map((id) => KIND_OF[id]!))].map((k) => <p key={k}><b>{KIND[k].name}</b>{g.gist(k)}</p>)}</div>

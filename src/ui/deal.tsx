@@ -131,24 +131,24 @@ export function DealReply({ g, who, terms, ver, onLeave, pitch }: { g: Game; who
     void rest;
   };
   return (
-    <Paper title={`${g.name(who)}からの話`} class="deal reply">
+    <Paper title={`${g.name(who)}からの話`} class="deal reply" sudden>
       <div class="offer">
         <Head who={g.host.players[who]!.who} size={56} />
         <div class="swap">
-          <p><small>くれるもの</small></p>
+          <div><p><small>くれるもの</small></p>
           <div class="row cards">
             {terms.give.cards.map((c, i) => { const k = c.id >= 0 ? KIND_OF[c.id]! : null; return <Card key={i} k={k} small wish={k !== null && k === me.wish} tag={k ? undefined : c.as ? `自称 ${KIND[c.as].name}` : '伏せた札'} />; })}
             {terms.give.water > 0 && <span class="lot"><Icon n="water" size={30} class="water" />{terms.give.water}</span>}
             {terms.give.food > 0 && <span class="lot"><Icon n="food" size={30} class="food" />{terms.give.food}</span>}
             {!terms.give.cards.length && !terms.give.water && !terms.give.food && <p class="dim">何もくれない</p>}
-          </div>
-          <p><small>ほしがっているもの</small></p>
+          </div></div>
+          <div><p><small>ほしいもの</small></p>
           <div class="row cards">
             {terms.want.cards.map((k, i) => <Card key={i} k={k === '?' ? null : k} small wish={k === me.wish} tag={k === '?' ? '何でも1枚' : undefined} />)}
             {terms.want.water > 0 && <span class="lot"><Icon n="water" size={30} class="water" />{terms.want.water}</span>}
             {terms.want.food > 0 && <span class="lot"><Icon n="food" size={30} class="food" />{terms.want.food}</span>}
             {!terms.want.cards.length && !terms.want.water && !terms.want.food && <p class="dim">何もいらない</p>}
-          </div>
+          </div></div>
         </div>
       </div>
       {loose > 0 && need > 0 && pick && (

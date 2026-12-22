@@ -2,6 +2,8 @@
 import type { Cmd, Ev } from '../rules/flow.ts';
 import type { State } from '../rules/state.ts';
 
+/** 取り決めの版。中身を変えたら増やす。食い違う端末には、読み込み直してもらう */
+export const WIRE = 1;
 export const SEATS = 4;
 export const NAME_MAX = 8;
 /** 考える時間（秒）。0 は決めない */
@@ -24,7 +26,7 @@ export interface RoomInfo {
 
 /** 端末から */
 export type Up =
-  | { t: 'hi'; key: string; name: string; who: number }
+  | { t: 'hi'; v: number; key: string; name: string; who: number }
   | { t: 'me'; name: string; who: number }
   | { t: 'set'; rule?: string; limit?: number }
   | { t: 'cpu'; on: boolean; seat?: number; who?: number }
@@ -48,7 +50,7 @@ export type Down =
   | { t: 'no'; id: number; why: string }
   | { t: 'say'; seat: number; i: number }
   | { t: 'poke'; from: number }
-  | { t: 'gone'; why: string };
+  | { t: 'gone'; why: string; /** 端末の版が古い */ old?: boolean };
 
 /** 生きているかの確かめ。サーバーを起こさずに返る */
 export const PING = 'p';

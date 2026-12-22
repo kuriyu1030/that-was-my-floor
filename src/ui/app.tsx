@@ -9,8 +9,10 @@ import { Lesson } from '../play/lesson.ts';
 import type { Host, Player } from '../play/host.ts';
 import { RULES, SIX } from '../rules/house.ts';
 import type { Stage } from '../scene/stage.ts';
+import { useBack } from './back.ts';
 import { hold } from './hand.ts';
 import { Howto } from './howto.tsx';
+import { Place, place } from './install.tsx';
 import { About, Records, Settings } from './misc.tsx';
 import { Enter, Lobby, NextFoot } from './online.tsx';
 import { Btn, Paper } from './parts.tsx';
@@ -21,7 +23,7 @@ import { Setup } from './setup.tsx';
 import type { Plan } from './setup.tsx';
 import { Title } from './title.tsx';
 
-export type Sheet = null | 'first' | 'setup' | 'online' | 'howto' | 'records' | 'settings' | 'about' | 'menu' | 'quit';
+export type Sheet = null | 'first' | 'setup' | 'online' | 'howto' | 'records' | 'settings' | 'about' | 'place' | 'menu' | 'quit';
 
 const NAME = document.title;
 const shuffle = <T,>(a: T[]): T[] => {
@@ -200,6 +202,13 @@ export function App({ stage }: { stage: Stage }) {
     return () => { off(); document.title = NAME; };
   }, [game]);
   useAwake(!!game && !done);
+  // 「戻る」は、まず開いている紙を閉じる。対局中なら、ひとやすみの紙を出す
+  useBack(!!sheet || !!game || !!net, () => {
+    if (document.querySelector('.sheet .x') || (live.current && live.current.mode.m !== 'idle')) dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    else if (live.current?.host.lock) fold();
+    else if (live.current && !done) setSheet('menu');
+    else if (live.current && !line.current) home();
+  });
   const close = (): void => setSheet(null);
   const far = !!net && game?.host === net;
   const drill = !!game?.host.lock;
@@ -225,9 +234,10 @@ export function App({ stage }: { stage: Stage }) {
       {sheet === 'howto' && <Howto rule={game && !drill ? game.view.rule : RULES[net?.room?.rule ?? 'six']!} onClose={close} onLesson={game ? undefined : lesson} />}
       {sheet === 'online' && <Enter code={code} onClose={() => { setCode(''); close(); }} onJoin={join} />}
       {sheet === 'setup' && <Setup onClose={close} onStart={solo} warn={!!saved()} />}
-      {sheet === 'settings' && <Settings onClose={close} onChange={() => { if (game) game.opts = options(); document.documentElement.classList.toggle('calm', prefs.calm); stage.calm = prefs.calm; }} onAbout={() => setSheet('about')} />}
+      {sheet === 'settings' && <Settings onClose={close} onChange={() => { if (game) game.opts = options(); document.documentElement.classList.toggle('calm', prefs.calm); stage.calm = prefs.calm; }} onAbout={() => setSheet('about')} onPlace={() => void place(() => setSheet('place'))} />}
       {sheet === 'records' && <Records onClose={close} />}
       {sheet === 'about' && <About onClose={close} />}
+      {sheet === 'place' && <Place onClose={close} />}
       {sheet === 'menu' && (
         <Paper title="ひとやすみ" onClose={close} class="menu">
           <div class="acts col">

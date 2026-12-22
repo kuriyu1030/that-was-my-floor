@@ -4,7 +4,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { decide, maybePitch } from '../src/cpu/brain.ts';
 import { FOLK } from '../src/cpu/folk.ts';
 import { cleanCmd } from '../src/net/clean.ts';
-import { LIMITS, PING, PONG, SEATS, cleanName } from '../src/net/wire.ts';
+import { LIMITS, PING, PONG, SEATS, WIRE, cleanName } from '../src/net/wire.ts';
 import type { Down, RoomInfo, Up } from '../src/net/wire.ts';
 import { waiting } from '../src/rules/can.ts';
 import { Refusal, apply, start } from '../src/rules/flow.ts';
@@ -15,8 +15,10 @@ import { create } from '../src/rules/state.ts';
 import type { State } from '../src/rules/state.ts';
 
 interface Held { key: string; name: string; who: number; cpu: boolean }
+/** 保存の形の版。中身を変えたら増やす */
+const SAVE = 1;
 interface Data {
-  v: 1;
+  v: typeof SAVE;
   code: string;
   used: number;
   host: string;
@@ -77,7 +79,9 @@ export class Room extends DurableObject<Env> {
     // まだ作られていない部屋では、保存の場所も作らない
     const made = this.ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'kv'").toArray().length > 0;
     const row = made ? this.ctx.storage.sql.exec<{ v: string }>('SELECT v FROM kv WHERE k = ?', 'room').toArray()[0] : undefined;
-    this.d = row ? (JSON.parse(row.v) as Data) : null;
+    const d = row ? (JSON.parse(row.v) as Data) : null;
+    // 前の版で保存した部屋は、読めないので無かったことにする
+    this.d = d?.v === SAVE ? d : null;
     return this.d;
   }
   private save(): void {
@@ -90,7 +94,7 @@ export class Room extends DurableObject<Env> {
   async make(code: string): Promise<boolean> {
     if (this.load()) return false;
     this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID');
-    this.d = { v: 1, code, used: 0, host: '', seats: [], rule: 'six', limit: 0, games: 0, game: null, seq: 0, since: 0, off: [], sub: [] };
+    this.d = { v: SAVE, code, used: 0, host: '', seats: [], rule: 'six', limit: 0, games: 0, game: null, seq: 0, since: 0, off: [], sub: [] };
     this.save();
     await this.plan();
     return true;
@@ -205,6 +209,11 @@ export class Room extends DurableObject<Env> {
   private async take(ws: WebSocket, m: Mark, u: Up): Promise<void> {
     const d = this.d!;
     if (u.t === 'hi') {
+      if (u.v !== WIRE) {
+        this.tell(ws, { t: 'gone', why: '新しい版が出ています。読み込み直すと入れます。', old: true });
+        ws.close(4010, 'old');
+        return;
+      }
       if (typeof u.key !== 'string' || u.key.length < 16 || u.key.length > 80) return;
       m.key = await hash(u.key);
       m.name = cleanName(u.name);
@@ -490,11 +499,11 @@ export class Room extends DurableObject<Env> {
     }
     return [];
   }
-  /** 手番の人の手が空いたとき、CPUから話を持ちかけることがある */
+  /** 手番の人の手が空いたとき、CPUから話を持ちかけることがある。番ごとに1回まで */
   private idea(seat: number): void {
     const d = this.d!;
     const p = d.game?.phase;
-    if (p?.t !== 'turn' || p.sub || p.seat !== seat || p.step > 2 || Math.random() > 0.35) return;
+    if (p?.t !== 'turn' || p.sub || p.seat !== seat || p.step > 2 || p.pitches.length || p.dealt.length || Math.random() > 0.35) return;
     const i = Math.floor(Math.random() * d.seats.length);
     if (i === seat || !d.seats[i]!.cpu) return;
     const c = maybePitch(look(d.game!, i), i, Math.random, FOLK[d.seats[i]!.who]!.nature);

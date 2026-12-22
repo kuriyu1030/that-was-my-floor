@@ -15,7 +15,7 @@ import type { State, Terms, Turn } from '../rules/state.ts';
 import type { Stage } from '../scene/stage.ts';
 import type { Host, Push } from './host.ts';
 import { show } from './show.ts';
-import { KIND, tell } from './words.ts';
+import { KIND, SAY, tell } from './words.ts';
 
 export type Mode =
   | { m: 'idle' }
@@ -251,7 +251,7 @@ export class Game {
       const d = this.stage.dolls[seat];
       if (d) void this.stage.nudge(d, 0.22);
     } else snd('talk');
-    void import('./words.ts').then(({ SAY }) => this.hush(seat, text ?? SAY[line] ?? '', true, line === 0 ? 3400 : 2800));
+    this.hush(seat, text ?? SAY[line] ?? '', true, line === 0 ? 3400 : 2800);
   }
   robbed(seat: number, by: number, cell: number, near: boolean): void {
     const mine = seat === this.host.me;

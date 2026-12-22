@@ -1,7 +1,7 @@
 // 通信で遊ぶときの相手側。切れたら自分でつなぎ直す。
 import type { Cmd } from '../rules/flow.ts';
 import type { Host, Player, Push } from '../play/host.ts';
-import { PING, PONG } from './wire.ts';
+import { PING, PONG, WIRE } from './wire.ts';
 import type { Down, RoomInfo, Up } from './wire.ts';
 
 const KEY = 'yuka.key';
@@ -52,6 +52,8 @@ export class Net implements Host {
   room: RoomInfo | null = null;
   link: 'linking' | 'on' | 'lost' | 'gone' = 'linking';
   why = '';
+  /** この端末の版が古くて入れない */
+  old = false;
   /** 考える時間の終わり（この端末の時計で）。なければ 0 */
   until = 0;
   /** 最後に進んだ時刻（この端末の時計で） */
@@ -146,7 +148,7 @@ export class Net implements Host {
   }
   /** 見ていた人が、あいた席に着く */
   sit(): void {
-    this.up({ t: 'hi', key: myKey(), name: this.name, who: this.who });
+    this.up({ t: 'hi', v: WIRE, key: myKey(), name: this.name, who: this.who });
   }
   poke(seat: number): void {
     this.up({ t: 'poke', seat });
@@ -197,7 +199,7 @@ export class Net implements Host {
     ws.onopen = () => {
       clearTimeout(slow);
       this.heard = Date.now();
-      ws.send(JSON.stringify({ t: 'hi', key: myKey(), name: this.name, who: this.who } satisfies Up));
+      ws.send(JSON.stringify({ t: 'hi', v: WIRE, key: myKey(), name: this.name, who: this.who } satisfies Up));
     };
     ws.onmessage = (e) => {
       this.heard = Date.now();
@@ -269,7 +271,8 @@ export class Net implements Host {
       case 'gone':
         this.link = 'gone';
         this.why = m.why;
-        keepRoom(null);
+        this.old = !!m.old;
+        if (!m.old) keepRoom(null);
         this.onRoom();
         this.onChange();
     }

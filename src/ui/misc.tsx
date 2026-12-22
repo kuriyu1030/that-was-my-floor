@@ -1,11 +1,13 @@
 // 設定・記録・この作品について
 import { useReducer } from 'preact/hooks';
 import { snd, volume } from '../audio/sound.ts';
+import { useApp } from './install.tsx';
 import { Btn, Paper } from './parts.tsx';
 import { prefs, record, setPrefs } from './prefs.ts';
 import type { Prefs } from './prefs.ts';
 
-export function Settings({ onClose, onChange, onAbout }: { onClose: () => void; onChange: () => void; onAbout: () => void }) {
+export function Settings({ onClose, onChange, onAbout, onPlace }: { onClose: () => void; onChange: () => void; onAbout: () => void; onPlace: () => void }) {
+  const app = useApp();
   const [, tick] = useReducer((n: number) => n + 1, 0);
   const put = (p: Partial<Prefs>): void => {
     setPrefs(p);
@@ -26,6 +28,7 @@ export function Settings({ onClose, onChange, onAbout }: { onClose: () => void; 
       <Flip k="fast" name="早回し" note="動きを速く見せます。" />
       <Flip k="askEnd" name="番の終わりは自分で" note="することがなくなっても、「終える」を押すまで待ちます。" />
       <Flip k="calm" name="動きを減らす" note="波や揺れ、稲光を止めます。" />
+      {app.way && <button type="button" class="flip" onClick={() => { snd('tap'); onPlace(); }}><span><b>{app.way === 'mac' ? 'Dockに置く' : 'ホーム画面に置く'}</b><small>アイコンから、画面いっぱいで遊べます。</small></span><i aria-hidden="true">置く</i></button>}
       <Btn tone="bare" small class="give" onClick={onAbout}>この作品と、使っている書体</Btn>
     </Paper>
   );
