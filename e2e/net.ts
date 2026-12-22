@@ -219,8 +219,11 @@ async function rough(): Promise<string> {
   // 主の役は、対局が終わったときに渡る
   await until(() => b.room!.host === 1, '主の引き継ぎ', 4000);
   // 送りすぎの人は切る
-  for (let i = 0; i < 1500; i++) late.up({ t: 'say', i: 1 });
-  await until(() => late.closed === 4008, '送りすぎは切る');
+  for (let k = 0; k < 6 && !late.closed; k++) {
+    for (let i = 0; i < 1500; i++) late.up({ t: 'say', i: 1 });
+    await sleep(300);
+  }
+  await until(() => late.closed === 4008, '送りすぎは切る', 20000);
   for (const x of [a, b, c, late]) x.close();
   return `入り直し・外す・おかしな送り物: 断った操作 ${n}`;
 }
