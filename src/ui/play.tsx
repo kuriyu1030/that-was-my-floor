@@ -231,12 +231,12 @@ function Steps({ step, net }: { step: number; net: boolean }) {
   );
 }
 
-/** 実況の札。だれが何をしたかを、顔と札の絵つきで伝える。押すと、待たずに次へ */
 /** だれのことか。3人からは2段に積む */
 const Heads = ({ g, seats, size, flag }: { g: Game; seats: number[]; size: number; flag?: boolean }) => (
   <span class={`who n${Math.min(4, seats.length)}`}>{seats.slice(0, 4).map((i) => <span key={i}><Head who={g.host.players[i]!.who} size={size} />{flag && <Flag i={i} />}</span>)}</span>
 );
 
+/** 実況の札。だれが何をしたかを、顔と札の絵つきで伝える。押すと、待たずに次へ */
 function CastBar({ g, c, wide }: { g: Game; c: Cast & { key: number }; wide?: boolean }) {
   return (
     <div class={`cast ${wide ? 'wide' : ''} ${c.text.length > 24 ? 'long' : ''}`}>
