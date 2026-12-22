@@ -14,6 +14,8 @@ addEventListener('focusout', () => setTimeout(() => scrollTo(0, 0), 60));
 const art = (name: string): Promise<void> => new Promise((ok) => {
   const i = new Image();
   i.onload = i.onerror = () => ok();
+  // 記号はマスクとして使う。取り方をそろえないと、同じ絵を2度取りに行く
+  if (name === 'icons') i.crossOrigin = 'anonymous';
   i.src = `/art/${name}.webp`;
 });
 
