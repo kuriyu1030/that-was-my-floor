@@ -3,10 +3,11 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
 import { KIND_OF } from '../rules/cards.ts';
 import type { Kind, Tool } from '../rules/cards.ts';
-import { HAND_MAX, craneSeats, dealSeats, hasPort, radioSeats, supply, toolAlive, turnOf } from '../rules/can.ts';
+import { HAND_MAX, craneSeats, dealSeats, hasPort, radioSeats, supply, toolAlive, turnOf, waiting } from '../rules/can.ts';
 import { weary, worth } from '../rules/flow.ts';
 import type { Game, Mark, Pop } from '../play/game.ts';
 import { KIND, SAY, SKY_NAME, TOOL } from '../play/words.ts';
+import type { Cast } from '../play/words.ts';
 import { GY, wx, wy } from '../scene/stage.ts';
 import type { Stage } from '../scene/stage.ts';
 import { Net } from '../net/net.ts';
@@ -32,6 +33,7 @@ let stage: Stage | null = null;
 function place(p: Pin): void {
   const s = stage;
   if (!s) return;
+  const pad = s.edge();
   let [x, y] = [p.x, p.y];
   if (p.seat !== undefined) {
     const d = s.dolls[p.seat];
@@ -43,8 +45,8 @@ function place(p: Pin): void {
   let b = up;
   if (p.tall) {
     // 上に入らなければ、空いているほうへ。どちらも足りなければ、帯や手元に隠れない所までずらす
-    const top = s.pad.t + 6;
-    const end = s.h - s.pad.b - 6;
+    const top = pad.t + 6;
+    const end = s.h - pad.b - 6;
     const low = s.screen(x, y + p.gap * 0.62)[1];
     const lift = p.gap ? 10 : 0;
     const under = p.gap > 0 && up - lift - p.tall < top && end - low > up - top;
@@ -57,7 +59,7 @@ function place(p: Pin): void {
   }
   p.el.style.transform = `translate3d(${a.toFixed(1)}px,${b.toFixed(1)}px,0)${p.scale ? ` scale(${s.cam.z.toFixed(3)})` : ''}`;
   // 画面の端では、内側へずらす
-  if (p.half) p.el.style.setProperty('--dx', `${(Math.max(s.pad.l + p.half + 8, Math.min(s.w - s.pad.r - p.half - 8, a)) - a).toFixed(1)}px`);
+  if (p.half) p.el.style.setProperty('--dx', `${(Math.max(pad.l + p.half + 8, Math.min(s.w - pad.r - p.half - 8, a)) - a).toFixed(1)}px`);
 }
 function Pinned({ x, y, seat, scale, gap = 0, class: c, children }: { x: number; y: number; seat?: number; scale?: boolean; gap?: number; class: string; children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -229,12 +231,26 @@ function Steps({ step, net }: { step: number; net: boolean }) {
   );
 }
 
+/** 実況の札。だれが何をしたかを、顔と札の絵つきで伝える。押すと、待たずに次へ */
+function CastBar({ g, c, wide }: { g: Game; c: Cast & { key: number }; wide?: boolean }) {
+  return (
+    <div class={`cast ${wide ? 'wide' : ''}`}>
+      <div class="in" key={c.key}>
+        {c.seats.length > 0 && <span class="who">{c.seats.slice(0, 4).map((i) => <span key={i}><Head who={g.host.players[i]!.who} size={42} /><Flag i={i} /></span>)}</span>}
+        <p role="status" aria-live="polite">{c.text}</p>
+        {c.kind && <Pic k={c.kind} />}
+      </div>
+      <button type="button" class="skip" aria-label="待たずに次へ" onClick={() => g.hurry()}>{g.busy && <Icon n="skip" size={20} />}</button>
+    </div>
+  );
+}
+
 function Tray({ g, ask }: { g: Game; ask: (what: 'deal' | 'say' | 'tool' | 'wish') => void }) {
   useClock(g.host instanceof Net ? 1000 : 0);
   const me = g.host.me;
   const v = g.view;
   const d = g.disp.seats[me];
-  if (!d || !v) return <section class="tray thin" data-pad><p class="hint" aria-live="polite">{hint(g)}</p></section>;
+  if (!d || !v) return <section class="tray thin" data-pad>{v && !g.scene && !g.finale && <CastBar g={g} c={g.cast ?? { seats: v.phase.t === 'over' ? [] : waiting(v), text: hint(g), key: 0 }} />}<p class="hint gone" aria-hidden="true">{hint(g)}</p></section>;
   const p = v.phase;
   const t = g.mine();
   const m = g.mode;
@@ -308,14 +324,18 @@ function Tray({ g, ask }: { g: Game; ask: (what: 'deal' | 'say' | 'tool' | 'wish
   }
   const stuck = p.t === 'turn' && p.seat === me && p.net;
   // 動いている間は、何が起きたかを文でも伝える
-  const line = net?.link === 'lost' ? '通信が切れました。つなぎ直しています。' : covered ? 'CPUが代わりに進めています。' : (g.busy && g.log.at(-1)?.text) || (mailing && drop.length && !worth(v.rule, KIND_OF[drop[0]!]!, mine.wish) ? `${KIND[KIND_OF[drop[0]!]!].name}は0点。倍にしても0点です。` : hint(g));
+  const lost = net?.link === 'lost' ? '通信が切れました。つなぎ直しています。' : covered && !g.busy ? 'CPUが代わりに進めています。' : '';
+  const line = lost || (g.busy && g.log.at(-1)?.text) || (mailing && drop.length && !worth(v.rule, KIND_OF[drop[0]!]!, mine.wish) ? `${KIND[KIND_OF[drop[0]!]!].name}は0点。倍にしても0点です。` : hint(g));
   const now = g.disp.phase;
   const cue = L || covered ? '' : now.t === 'turn' && now.seat === me ? 'あなたの番' : g.asked() && p.t !== 'turn' ? 'あなたが選ぶ' : '';
+  // ほかの人の番や、夜と朝の出来事は、手元のふちに掛けた札で伝える
+  const cast = L || cue || g.scene || g.finale ? null : lost ? { seats: [], text: lost, key: -1 } : g.cast ?? (line ? { seats: p.t === 'over' ? [] : waiting(v).filter((i) => i !== me), text: line, key: 0 } : null);
   return (
     <section class={`tray ${t || g.asked() ? 'mine' : ''}`} data-pad>
+      {cast && <CastBar g={g} c={cast} />}
       {cue && <p class={`cue ${g.pop ? 'back' : ''}`} key={cue}>{cue}{net && net.until > 0 && <Left net={net} mine />}</p>}
-      {hot && <button type="button" class={`yuka ${g.targets().length ? 'side' : ''}`} onClick={() => g.sayYuka()}>それ、床なんだけど。</button>}
-      {!L && <p class="hint" aria-live="polite">{line}</p>}
+      {hot && t && <button type="button" class="yuka side" onClick={() => g.sayYuka()}>それ、床なんだけど。</button>}
+      {!L && <p class={`hint ${cast || g.scene ? 'gone' : ''}`} aria-live={cast ? 'off' : 'polite'} aria-hidden={!!cast || g.scene}>{line}</p>}
       <div class="self">
         <button type="button" class="meface" aria-label="ひとこと言う" disabled={!!L} onClick={() => ask('say')}><Head who={g.host.players[me]!.who} face={d.tired >= 2 ? 3 : 0} size={40} /><Flag i={me} />{!L && g.disp.first === me && <First />}{!L && <Icon n="bubble" size={15} class="tip" />}</button>
         <Pips n={d.water} icon="water" name="水" />
@@ -325,7 +345,7 @@ function Tray({ g, ask }: { g: Game; ask: (what: 'deal' | 'say' | 'tool' | 'wish
         {net && net.until > 0 && !cue && <Left net={net} mine={false} />}
         {t ? <Steps step={t.step} net={stuck} /> : <span class="gap" />}
       </div>
-      <div class="acts">{acts}</div>
+      <div class="acts">{hot && !t ? <button type="button" class="yuka" onClick={() => g.sayYuka()}>それ、床なんだけど。</button> : acts}</div>
       <div class="hand">
         {mine.wish && <button type="button" class="wish" aria-label={`頼まれ物は${KIND[mine.wish].name}。自分だけ3点`} onClick={() => ask('wish')}><small>頼まれ物</small><Pic k={mine.wish} /></button>}
         <div class="fan" style={{ '--n': mine.hand.length }}>
@@ -517,16 +537,26 @@ function Banner({ g }: { g: Game }) {
     }, 85);
     return () => clearInterval(id);
   }, [b]);
-  if (!b) return null;
+  // しまうときも、ぱっと消さずに下げる
+  const [last, setLast] = useState(b);
+  useEffect(() => {
+    if (b) { setLast(b); return undefined; }
+    const id = setTimeout(() => setLast(null), 240);
+    return () => clearTimeout(id);
+  }, [b]);
+  const x = b ?? last;
+  return x && <Board g={g} b={x} face={face} still={still} bye={!b} />;
+}
+function Board({ g, b, face, still, bye }: { g: Game; b: NonNullable<Game['ban']>; face: number; still: boolean; bye: boolean }) {
+  const out = bye ? 'bye' : '';
   if (b.t === 'day') {
     const r = g.disp.rule;
     const sub = b.day === r.days ? '帰る日。海が荒れて、箱は浮かべられない。' : b.day === r.mail ? '午後、船が荷を1つ預かってくれる。' : b.day === r.days - 1 ? '今夜は大嵐になる。' : '';
-    return <div class="ban day" role="status"><b>{b.day}</b><span>日目</span>{sub && <p>{sub}</p>}</div>;
+    return <div class={`ban day ${out}`} role="status"><b>{b.day}</b><span>日目</span>{sub && <p>{sub}</p>}</div>;
   }
-  if (b.t === 'sky') return <div class="ban sky" role="status"><SkyPic w={b.sky} /><div><span class="who">{b.seats.map((i) => <Head key={i} who={g.host.players[i]!.who} size={30} />)}</span><b>{SKY_NAME[b.sky].name}</b><p>{b.sky === 'wreck' && !hasPort(g.disp, g.disp.seats[b.seats[0]!]!.at) ? 'この島には港がないので、何も流れ着きません。' : SKY_NAME[b.sky].use}</p></div></div>;
-  if (b.t === 'dusk') return <div class="ban plain" role="status"><b>夕方</b><p>水と食料を1つずつ使う。</p></div>;
-  if (b.t === 'die') return <div class="ban storm" role="status">{b.n > 0 && <Die n={face} />}<div class={still ? '' : 'roll'}><b>{b.n ? '嵐' : '大嵐'}</b><p class="who">{b.seats.map((i) => <Head key={i} who={g.host.players[i]!.who} face={2} size={36} />)}</p><p>{!b.n ? '全員の島から、床が1枚ずつ流される。' : b.seats.length > 1 ? `この${b.seats.length}人の島から、床が1枚ずつ流される。` : 'この人の島から、床が1枚流される。'}</p></div></div>;
-  return <div class="ban plain" role="status"><b>迎えの船</b></div>;
+  if (b.t === 'sky') return <div class={`ban sky ${out}`} role="status"><SkyPic w={b.sky} /><div><span class="who">{b.seats.map((i) => <Head key={i} who={g.host.players[i]!.who} size={30} />)}</span><b>{SKY_NAME[b.sky].name}</b><p>{b.sky === 'wreck' && !hasPort(g.disp, g.disp.seats[b.seats[0]!]!.at) ? 'この島には港がないので、何も流れ着きません。' : SKY_NAME[b.sky].use}</p></div></div>;
+  if (b.t === 'dusk') return <div class={`ban plain ${out}`} role="status"><b>夕方</b><p>水と食料を1つずつ使う。</p></div>;
+  return <div class={`ban storm ${out}`} role="status">{b.n > 0 && <Die n={face} />}<div class={still ? '' : 'roll'}><b>{b.n ? '嵐' : '大嵐'}</b><p class="who">{b.seats.map((i) => <Head key={i} who={g.host.players[i]!.who} face={2} size={36} />)}</p><p>{!b.n ? '全員の島から、床が1枚ずつ流される。' : b.seats.length > 1 ? `この${b.seats.length}人の島から、床が1枚ずつ流される。` : 'この人の島から、床が1枚流される。'}</p></div></div>;
 }
 
 /** 練習の案内。紙が出ている間も読めるように、いちばん手前に置く */
@@ -575,9 +605,10 @@ export function Play({ g, onMenu, onOver }: { g: Game; onMenu: () => void; onOve
   const mates = g.disp.seats.map((_, i) => (i + Math.max(0, g.host.me)) % g.disp.n).filter((i) => i !== g.host.me);
   const t = g.mine();
   return (
-    <div class={`play ${g.host.lock ? 'lesson' : ''}`} ref={root}>
+    <div class={`play ${g.host.lock ? 'lesson' : ''} ${g.finale ? 'finale' : ''}`} ref={root}>
       <div class="pins">
         {!g.pop && <Marks g={g} />}
+        {g.focus?.cells.map((c) => <Pinned key={`f${g.focus!.key}-${c}`} x={wx(c)} y={wy(c)} scale class="focuspin"><i class={`focus ${g.focus!.kind}`} /></Pinned>)}
         {g.disp.seats.map((_, i) => (g.bubbles.has(i) ? <Pinned key={`b${i}${g.bubbles.get(i)!.key}`} x={0} y={-106} seat={i} class="bubblepin"><div class={`bubble ${g.bubbles.get(i)!.loud ? 'loud' : ''}`}>{g.bubbles.get(i)!.text}</div></Pinned> : null))}
         {g.pop && <PopUp key={`${g.pop.cell}${g.pop.title}${g.pop.choices.length}`} g={g} pop={g.pop} />}
       </div>
@@ -588,6 +619,7 @@ export function Play({ g, onMenu, onOver }: { g: Game; onMenu: () => void; onOve
         </>
       )}
       <Banner g={g} />
+      {g.finale && !g.over && g.cast && <CastBar g={g} c={g.cast} wide />}
       {g.toast && !(g.over && !g.busy) && <div class="toast" role="status" key={g.toast.key}>{g.toast.icon && <Icon n={g.toast.icon} size={20} />}{g.toast.text}</div>}
       <Tray g={g} ask={setOpen} />
       <Prompts g={g} />

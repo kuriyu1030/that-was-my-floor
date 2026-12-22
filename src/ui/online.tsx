@@ -103,6 +103,7 @@ export function Lobby({ net, onLeave, onHome, onBook }: { net: Net; /** 席を�
   };
   const mine = r.me >= 0 ? r.seats[r.me] : undefined;
   const folk = Math.max(2, r.seats.filter((x) => !x.cpu).length);
+  const long = (days: number): string => span(days, Math.max(folk, n), folk);
   const foot = boss ? <Btn tone="shu" off={n < 2} onClick={() => (n < 2 ? setNote('2人から遊べます。CPUを足してもかまいません。') : net.up({ t: 'go' }))}>{n < 2 ? 'だれかを待っています' : `${n}人で漂流する`}</Btn>
     : mine ? <p class="waiting">{r.seats[r.host]?.name ?? '部屋の主'}が始めるのを待っています。</p>
       : n < SEATS ? <Btn tone="shu" onClick={() => net.sit()}>席に着く</Btn> : <p class="waiting">席がいっぱいです。始まったら、見物できます。</p>;
@@ -135,8 +136,8 @@ export function Lobby({ net, onLeave, onHome, onBook }: { net: Net; /** 席を�
       <div class="rules">
         <h3>迎えが来るまで</h3>
         {boss ? (
-          <div class="seg" role="radiogroup" aria-label="日数">{([['six', '6日', span(6, folk)], ['ten', '10日', span(10, folk)]] as const).map(([k, a, b]) => <button type="button" key={k} role="radio" aria-checked={r.rule === k} class={r.rule === k ? 'on' : ''} onClick={() => { snd('tap'); net.up({ t: 'set', rule: k }); }}>{a}<small>{b}</small></button>)}</div>
-        ) : <p class="set">{r.rule === 'ten' ? `10日。${span(10, folk)}。` : `6日。${span(6, folk)}。`}</p>}
+          <div class="seg" role="radiogroup" aria-label="日数">{([['six', '6日', long(6)], ['ten', '10日', long(10)]] as const).map(([k, a, b]) => <button type="button" key={k} role="radio" aria-checked={r.rule === k} class={r.rule === k ? 'on' : ''} onClick={() => { snd('tap'); net.up({ t: 'set', rule: k }); }}>{a}<small>{b}</small></button>)}</div>
+        ) : <p class="set">{r.rule === 'ten' ? `10日。${long(10)}。` : `6日。${long(6)}。`}</p>}
         <h3>1手に考える時間</h3>
         {boss ? (
           <div class="seg" role="radiogroup" aria-label="考える時間">{LIMITS.map((x) => <button type="button" key={x} role="radio" aria-checked={r.limit === x} class={r.limit === x ? 'on' : ''} onClick={() => { snd('tap'); net.up({ t: 'set', limit: x }); }}>{x ? `${x}秒` : '決めない'}</button>)}</div>
@@ -169,7 +170,8 @@ export const useClock = (ms: number): void => {
 /** 考える時間の残り */
 export function Left({ net, mine }: { net: Net; mine: boolean }) {
   useClock(250);
-  const s = net.until ? Math.max(0, Math.ceil((net.until - Date.now()) / 1000)) : -1;
+  // 届いたときの残りには、演出を見る分が足してある。考える時間より多くは見せない
+  const s = net.until ? Math.min(net.room?.limit ?? 0, Math.max(0, Math.ceil((net.until - Date.now()) / 1000))) : -1;
   const hot = mine && s >= 0 && s <= 5;
   useEffect(() => { if (hot && s) snd('tap', 0.7); }, [hot, s]);
   if (s < 0) return null;

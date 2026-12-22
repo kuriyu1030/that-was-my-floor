@@ -50,10 +50,14 @@ export interface Doll {
   base: Face;
   blink: number;
   net: number;
+  /** 船に乗っている間は、船といっしょに動く */
+  on: { p: Prop; dx: number; dy: number } | null;
   off: boolean;
 }
 interface Bit { name: string; x: number; y: number; z: number; vx: number; vy: number; vz: number; g: number; rot: number; vr: number; k: number; life: number; age: number; tint: [number, number, number]; fade: boolean }
 /** 一時的に描く絵 */
+/** 船の絵の、甲板の高さ（上から） */
+export const DECK = 105;
 export interface Prop { name: string; x: number; y: number; z: number; k: number; kx: number; rot: number; a: number; front: boolean; under?: boolean; kind?: Kind; keep?: boolean }
 
 export class Stage {
@@ -70,6 +74,13 @@ export class Stage {
   pad = { t: 0, r: 0, b: 0, l: 0 };
   /** 手元のふちから盤へ張り出す札の厚み。押してもらうマスは、ここにも入れない */
   lip = { r: 0, b: 0 };
+  /** 手元も帯もしまって、画面いっぱいを盤に使っている */
+  bare = false;
+  /** 箱のほかに、必ず画面に入れる範囲（世界座標）。迎えの船の分 */
+  berth: { x0: number; y0: number; x1: number; y1: number } | null = null;
+  /** 番の人の頭の上に印を出す。いなければ -1 */
+  now = -1;
+  private nowAt = 0;
   free = false;
   /** 箱のほかに、画面に入れておきたいマス */
   extra: number[] = [];
@@ -221,14 +232,21 @@ export class Stage {
     v.seats.forEach((p, i) => {
       const d = this.dolls[i];
       const base: Face = p.tired >= 2 ? 3 : 0;
-      if (!d) this.dolls[i] = { seat: i, who: looks[i] ?? 0, cell: p.at, x: 0, y: 0, z: 0, sx: 1, sy: 1, tilt: 0, nod: 0, k: 1, a: 1, face: base, base, blink: rnd(1, 4), net: p.snare >= 0 ? 1 : 0, off: home.includes(i) };
-      else Object.assign(d, { who: looks[i] ?? d.who, cell: p.at, base, face: d.face === d.base ? base : d.face, net: p.snare >= 0 ? 1 : 0, z: 0, sx: 1, sy: 1, tilt: 0, k: 1, a: 1, off: home.includes(i) });
+      if (!d) this.dolls[i] = { seat: i, who: looks[i] ?? 0, cell: p.at, x: 0, y: 0, z: 0, sx: 1, sy: 1, tilt: 0, nod: 0, k: 1, a: 1, face: base, base, blink: rnd(1, 4), net: p.snare >= 0 ? 1 : 0, off: home.includes(i), on: null };
+      else Object.assign(d, { who: looks[i] ?? d.who, cell: p.at, base, face: d.face === d.base ? base : d.face, net: p.snare >= 0 ? 1 : 0, z: 0, sx: 1, sy: 1, tilt: 0, k: 1, a: 1, off: home.includes(i), on: null });
     });
     this.dolls.length = v.n;
     for (const d of this.dolls) [d.x, d.y] = this.stand(d.seat, d.cell);
     for (const p of this.props) if (!p.keep) this.props.delete(p);
     v.seats.forEach((p, i) => { if (p.booked === 'yes' && v.phase.t !== 'over') this.flag(i); });
     this.ropes.clear();
+    this.point(v.phase.t === 'turn' ? v.phase.seat : -1);
+  }
+  /** 番の印を、だれの上に置くか */
+  point(seat: number): void {
+    if (this.now === seat) return;
+    this.now = seat;
+    this.nowAt = this.time;
   }
   /** 席の旗。帰りの船を押さえた印に、SOSの床へ立てる */
   flag(seat: number): Prop {
@@ -247,7 +265,9 @@ export class Stage {
     this.rips = [];
     this.fog = this.flash = 0;
     this.extra = [];
-    this.free = false;
+    this.berth = null;
+    this.bare = this.free = false;
+    this.now = -1;
   }
 
   /** 同じ床に何人もいるときは、少しずつずれて立つ */
@@ -278,18 +298,28 @@ export class Stage {
     if (!list.length) return { x: 0, y: 0, z: 0.8 };
     const xs = list.map(wx);
     const ys = list.map(wy);
-    const w = Math.max(80, this.w - this.pad.l - this.pad.r);
-    const h = Math.max(80, this.h - this.pad.t - this.pad.b);
-    // 島の端と、押してもらうマスの端。右と下は、張り出した札の分だけ、押してもらうマスを内側に置く
+    const pad = this.edge();
+    // all は島の端、must は必ず見せるマスの端。右と下は、張り出した札の分（lip）だけ、must を内側に置く
+    type Span = { all: [number, number]; must: [number, number] | null; size: number; lip: number };
     const far = (v: number[], n: number, m: number): [number, number] => [Math.min(...v) - n, Math.max(...v) + m];
-    const X = [far(xs, GX * 1.12, GX * 1.12), far(more.map(wx), GX * 0.62, GX * 0.58), w, this.lip.r] as const;
-    const Y = [far(ys, GY * 1.5, GY * 1.35), far(more.map(wy), GY * 0.75, GY * 0.58), h, this.lip.b] as const;
-    const most = ([a, e, size, lip]: typeof X): number => { const from = Math.min(a[0], e[0]); return Math.min(size / (a[1] - from), more.length ? (size - lip) / (e[1] - from) : 9); };
-    const z = Math.min(1.28, Math.max(0.3, Math.min(most(X), most(Y))));
-    const mid = ([a, e, size, lip]: typeof X): number => {
-      const c = (Math.min(a[0], e[0]) + Math.max(a[1], e[1] + lip / z)) / 2;
-      // 小さい画面に収まりきらない島では、押してもらうマスのほうを見せる
-      return more.length ? Math.min(e[0] + size / 2 / z, Math.max(e[1] + (lip - size / 2) / z, c)) : c;
+    const X: Span = { all: far(xs, GX * 1.12, GX * 1.12), must: more.length ? far(more.map(wx), GX * 0.62, GX * 0.58) : null, size: Math.max(80, this.w - pad.l - pad.r), lip: this.lip.r };
+    const Y: Span = { all: far(ys, GY * 1.56, GY * 1.35), must: more.length ? far(more.map(wy), GY * 0.75, GY * 0.58) : cells ? null : far(ys, 0, GY * 0.84), size: Math.max(80, this.h - pad.t - pad.b), lip: this.lip.b };
+    // いちばん上の床に人がいるときは、頭の上に出す印と札の分も空ける
+    if (!cells) for (const d of this.dolls) if (!d.off) Y.all[0] = Math.min(Y.all[0], wy(d.cell) - GY * 1.9);
+    if (!cells && this.berth) {
+      const { x0, x1, y0, y1 } = this.berth;
+      X.must = Y.must = null;
+      X.all = [Math.min(Math.min(...xs) - GX * 0.8, x0), Math.max(Math.max(...xs) + GX * 0.8, x1)];
+      Y.all = [Math.min(Y.all[0], y0), Math.max(Math.max(...ys) + GY * 0.7, y1)];
+    }
+    const from = (a: Span): number => Math.min(a.all[0], a.must?.[0] ?? a.all[0]);
+    const most = (a: Span): number => Math.min(a.size / (a.all[1] - from(a)), a.must ? (a.size - a.lip) / (a.must[1] - from(a)) : 9);
+    const z = Math.min(1.28, Math.max(0.26, Math.min(most(X), most(Y))));
+    const mid = (a: Span): number => {
+      const half = a.size / 2 / z;
+      if (!a.must) return (a.all[0] + a.all[1]) / 2;
+      // 小さい画面に収まりきらない島では、必ず見せるマスのほうを取る
+      return Math.min(a.must[0] + half, Math.max(a.must[1] + a.lip / z - half, (from(a) + Math.max(a.all[1], a.must[1] + a.lip / z)) / 2));
     };
     return { x: mid(X), y: mid(Y), z };
   }
@@ -324,8 +354,23 @@ export class Stage {
     this.cam.y += ay - by;
     this.aim = { x: this.cam.x, y: this.cam.y, z };
   }
+  /** 盤に使わない余白。手元をしまっている間は、実況の札の分だけ */
+  edge(): { t: number; r: number; b: number; l: number } {
+    return this.bare ? { t: 86, r: 8, b: 14, l: 8 } : this.pad;
+  }
   private mid(): [number, number] {
-    return [(this.pad.l + this.w - this.pad.r) / 2, (this.pad.t + this.h - this.pad.b) / 2];
+    const p = this.edge();
+    return [(p.l + this.w - p.r) / 2, (p.t + this.h - p.b) / 2];
+  }
+  /** 手元と帯をしまって、画面いっぱいを使う。見えている絵は、そこから動かさない */
+  open(): void {
+    if (this.bare) return;
+    const [x, y] = this.mid();
+    this.bare = true;
+    const [a, b] = this.mid();
+    this.cam.x += (a - x) / this.cam.z;
+    this.cam.y += (b - y) / this.cam.z;
+    this.whole();
   }
   screen(x: number, y: number): [number, number] {
     const [mx, my] = this.mid();
@@ -344,6 +389,15 @@ export class Stage {
     if (this.calm) return 0;
     const t = this.time;
     return Math.sin(t * 1.15 + x * 0.0052 + y * 0.0071) * (1.9 + this.rough * 3.4) + Math.sin(t * 0.67 - x * 0.009) * 0.9;
+  }
+
+  /** 船の上下 */
+  private heave(): number {
+    return this.calm ? 0 : Math.sin(this.time * 1.25) * 3.6;
+  }
+  /** 画面の端までの広さ（世界座標での、横幅の半分） */
+  reach(): number {
+    return this.w / 2 / this.aim.z;
   }
 
   // -------------------------------------------------------------- 粒
@@ -457,7 +511,7 @@ export class Stage {
   }
 
   private drawDoll(d: Doll): void {
-    const bob = this.bob(d.x, d.y) * (d.z > 2 ? 0.2 : 1);
+    const bob = d.on ? this.heave() : this.bob(d.x, d.y) * (d.z > 2 ? 0.2 : 1);
     const breath = this.calm ? 0 : Math.sin(this.time * 2.1 + d.seat * 1.7) * 0.011;
     const x = d.x;
     const y = d.y + bob - d.z;
@@ -465,7 +519,7 @@ export class Stage {
     const sx = d.sx * (1 - breath) * k;
     const sy = d.sy * (1 + breath) * k;
     const id = FOLK[d.who]!.id;
-    if (d.z > 1 || !d.off) this.spr('dot', x, d.y + bob + 1, 24, 24, 0.24 * k * (1 - Math.min(0.5, d.z / 200)), 0, 0.3 * d.a, 0.92 * k * (1 - Math.min(0.5, d.z / 200)), [0.09, 0.13, 0.17]);
+    if (!d.on && (d.z > 1 || !d.off)) this.spr('dot', x, d.y + bob + 1, 24, 24, 0.24 * k * (1 - Math.min(0.5, d.z / 200)), 0, 0.3 * d.a, 0.92 * k * (1 - Math.min(0.5, d.z / 200)), [0.09, 0.13, 0.17]);
     this.spr(`body${d.seat}`, x, y, 30, 64, sy, d.tilt, d.a, sx);
     this.spr(`wear-${id}`, x, y, 30, 64, sy, d.tilt, d.a, sx);
     const hx = x + Math.sin(d.tilt) * 53 * sy;
@@ -496,6 +550,7 @@ export class Stage {
       if (b.age > b.life || (b.z < -4 && b.vz < 0)) this.bits.splice(i, 1);
     }
     for (const d of this.dolls) {
+      if (d.on) { d.x = d.on.p.x + d.on.dx; d.y = d.on.p.y + d.on.dy; }
       d.blink -= s;
       if (d.blink < 0) d.blink = rnd(2.2, 5.6);
     }
@@ -533,9 +588,20 @@ export class Stage {
     for (const r of this.ropes) this.rope(r.x0, r.y0, r.x1, r.y1, r.a);
     for (const d of [...this.dolls].sort((a, b) => a.y - b.y)) if (!d.off) this.drawDoll(d);
     for (const p of this.props) if (p.front && !p.under) this.drawProp(p);
+    this.drawNow();
     for (const b of this.bits) this.spr(b.name, b.x, b.y - b.z, 24, 24, b.k * (b.fade ? 1 - (b.age / b.life) ** 3 * 0.7 : 1), b.rot, b.fade ? Math.min(1, (1 - b.age / b.life) * 2.4) : 1, undefined, b.tint);
     this.batch.flush(cv, light, this.tex);
     this.sea.veil(view, canvas.width, canvas.height, this.calm ? 0 : this.time, this.rain, this.fog, this.flash, this.rough);
+  }
+
+  /** 番の人の頭の上の印。替わったときは、上から降りてくる */
+  private drawNow(): void {
+    const d = this.dolls[this.now];
+    if (!d || d.off) return;
+    const t = Math.min(1, (this.time - this.nowAt) / 0.32);
+    const fall = this.calm ? 0 : (1 - t) ** 2 * 46;
+    const swing = this.calm ? 0 : Math.sin(this.time * 4.2) * 3.4;
+    this.spr('now', d.x, d.y + this.bob(d.x, d.y) - d.z - 126 * d.k - fall + swing, 20, 34, 1, 0, t);
   }
 
   private drawProp(p: Prop): void {
@@ -550,7 +616,12 @@ export class Stage {
     }
     if (p.name === 'ship') {
       this.want(3, 'ship');
-      this.put(p.x, y, 330, 200, 165, 130, p.k, p.k, p.rot, [0, 0, 1, 1], 3, p.a);
+      this.put(p.x, y + this.heave(), 330, 200, 165, 130, p.k, p.k, p.rot, [0, 0, 1, 1], 3, p.a);
+      return;
+    }
+    // 船べりから下だけを、乗った人の手前に重ねる
+    if (p.name === 'hull') {
+      this.put(p.x, y + this.heave(), 330, 200 - DECK, 165, 130 - DECK, p.k, p.k, p.rot, [0, DECK / 200, 1, 1], 3, p.a);
       return;
     }
     const f = FRAMES[p.name];
@@ -615,8 +686,9 @@ export class Stage {
     await this.tw.go(420, (t) => { c.sink = Math.sin(t * Math.PI * 2.2) * 8 * (1 - t); c.rot = Math.sin(t * 9) * 0.05 * (1 - t); }, lin);
     c.sink = c.rot = 0;
   }
-  /** 箱が海から離れる */
-  async pull(c: Crate): Promise<void> {
+  /** 箱が海から離れる。ms の間、手をかけて揺する */
+  async pull(c: Crate, ms = 110): Promise<void> {
+    if (ms > 200) await this.tw.go(ms - 110, (t) => { c.rot = Math.sin(t * 26) * 0.075 * Math.sin(t * Math.PI); }, lin);
     void this.tw.go(380, (t) => { c.p = 1 - t; });
     await this.tw.go(110, (t) => { c.rot = Math.sin(t * 14) * 0.07; c.z = 5 * t; }, lin);
     this.spray(c.x, c.y + 24, 8, 0.8);

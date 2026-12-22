@@ -4,7 +4,7 @@
 import { KIND_OF, WEATHER_OF, canUse, isPlant } from './cards.ts';
 import type { Kind, Tool, Weather } from './cards.ts';
 import { TOOLS } from './cards.ts';
-import { around, island, islands } from './grid.ts';
+import { SOS, around, dist, island, islands } from './grid.ts';
 import {
   GAUGE_MAX, HAND_MAX, boatCells, boxesOn, canDive, canFloat, cannonCells, craneSeats, dealSeats,
   driftCells, harpoonCells, hasPort, hookCells, kindOf, linkedToSos, loose, plantCells, radioSeats,
@@ -1101,6 +1101,10 @@ function finish(s: State, ev: Ev[]): void {
     const left = (l: { seat: number }): number => s.seats[l.seat]!.water + s.seats[l.seat]!.food;
     const most = Math.max(...front.map(left));
     front = front.filter((l) => left(l) === most);
+    // それでも並んだら、SOSの近くにいて、先に船に乗った人
+    const far = (l: { seat: number }): number => dist(s.seats[l.seat]!.at, SOS);
+    const near = Math.min(...front.map(far));
+    front = front.filter((l) => far(l) === near);
   }
   const winners = front.map((l) => l.seat);
   const result: Result = { lines, winners };

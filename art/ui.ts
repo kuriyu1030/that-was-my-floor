@@ -70,6 +70,7 @@ export const ICONS: Record<string, (g: G) => void> = {
   close(g) { O(g, 'M10 10 L38 38 M38 10 L10 38', 5.4); },
   back(g) { O(g, 'M41 24 L10 24 M21 11 L8 24 L21 37', 5); },
   next(g) { O(g, 'M7 24 L38 24 M27 11 L40 24 L27 37', 5); },
+  skip(g) { O(g, 'M10 11 L23 24 L10 37 M25 11 L38 24 L25 37', 5.4); },
   eye(g) { path(g, 'M3 24 C11 9 37 9 45 24 C37 39 11 39 3 24Z'); cut(g, () => circ(g, 24, 24, 9.4)); circ(g, 24, 24, 5); },
   gear(g) { for (let i = 0; i < 8; i++) at(g, 24, 24, i * 45, 1, () => box(g, -4, -21, 8, 11, 1.6)); circ(g, 24, 24, 15); cut(g, () => circ(g, 24, 24, 6.4)); },
   bubble(g) { path(g, 'M24 5 C38 5 45 12 45 21 C45 30 37 36 26 36 L13 45 L16 34.6 C8 32 3 27 3 21 C3 12 10 5 24 5Z'); cut(g, () => { for (const x of [14, 24, 34]) circ(g, x, 21, 2.9); }); },

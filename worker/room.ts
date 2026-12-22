@@ -6,6 +6,7 @@ import { FOLK } from '../src/cpu/folk.ts';
 import { cleanCmd } from '../src/net/clean.ts';
 import { LIMITS, PING, PONG, SEATS, WIRE, cleanName } from '../src/net/wire.ts';
 import type { Down, RoomInfo, Up } from '../src/net/wire.ts';
+import { span } from '../src/play/pace.ts';
 import { LATE, blank, count, turnKey } from '../src/play/tally.ts';
 import type { Stat } from '../src/play/tally.ts';
 import { sameIsle, waiting } from '../src/rules/can.ts';
@@ -33,6 +34,8 @@ interface Data {
   seq: number;
   /** 最後に進んだ時刻 */
   since: number;
+  /** それを、みんなが見終わるころ */
+  done?: number;
   /** 席ごとの、切れた時刻。つながっていれば 0 */
   off: number[];
   sub: boolean[];
@@ -54,8 +57,10 @@ const AWAY = 25 * S;
 const GONE = 1;
 /** 部屋の主が切れてから、次の人に渡すまで */
 const BOSS = 45 * S;
-/** 演出を待つ上限 */
-const SLOW = 12 * S;
+/** 見終わるころを過ぎてから、遅れている人を待つ上限 */
+const SLOW = 8 * S;
+/** 1度に見せる演出の、長さの上限 */
+const SHOW = 45 * S;
 const KEEP_LOBBY = 2 * 3600 * S;
 const KEEP_GAME = 24 * 3600 * S;
 const MAX_LINES = 14;
@@ -166,14 +171,20 @@ export class Room extends DurableObject<Env> {
     const lines = this.lines();
     for (const l of lines) this.tell(l.ws, { t: 'room', room: this.info(l.seat, lines) });
   }
+  /** 演出を見終わって、考え始めるころ */
+  private ready(): number {
+    const d = this.d!;
+    return Math.max(d.since, d.done ?? 0);
+  }
   private wait(): number {
     const d = this.d!;
-    return d.limit && d.game ? Math.max(0, d.since + d.limit * S - Date.now()) : 0;
+    return d.limit && d.game ? Math.max(0, this.ready() + d.limit * S - Date.now()) : 0;
   }
   private push(evs: Ev[], from?: WebSocket, id?: number): void {
     const d = this.d!;
     d.seq++;
     d.since = Date.now();
+    d.done = Math.min(d.since + SHOW, Math.max(d.since, d.done ?? 0) + span(evs, (i) => d.seats[i]!.name, d.seats.length));
     const turn = turnKey(d.game!);
     if (turn !== d.turn) { d.turn = turn; d.from = d.seq; }
     this.save();
@@ -257,7 +268,7 @@ export class Room extends DurableObject<Env> {
         this.back(i);
         d.off[i] = 0;
         // みんなが離れていた部屋に戻ったら、考える時間は、はじめから
-        if (alone && d.game) d.since = Date.now();
+        if (alone && d.game) d.since = d.done = Date.now();
       }
       m.ack = 0;
       ws.serializeAttachment(m);
@@ -504,21 +515,22 @@ export class Room extends DurableObject<Env> {
     const now = Date.now();
     let at = Infinity;
     // みんなが見終わるまで、CPUは待つ。ずっと遅れたままの線は数えない
-    const slow = now < d.since + SLOW && people.some((l) => l.m.ack < d.seq && l.m.ack >= d.seq - 3);
+    const late = this.ready() + SLOW;
+    const slow = now < late && people.some((l) => l.m.ack < d.seq && l.m.ack >= d.seq - 3);
     for (const i of waiting(g)) {
       const s = d.seats[i]!;
       if (s.cpu || d.sub[i]) {
         if (!slow) return { seat: i };
-        at = Math.min(at, d.since + SLOW);
+        at = Math.min(at, late);
         continue;
       }
       if (!lines.some((l) => l.seat === i)) {
         const t = (d.off[i] || now) + (this.env.TRIAL ? AWAY / 4 : AWAY);
         if (now >= t && !slow) return { seat: i, why: 'away' };
-        at = Math.min(at, Math.max(t, slow ? d.since + SLOW : 0));
+        at = Math.min(at, Math.max(t, slow ? late : 0));
       } else if (d.limit) {
         // 演出の分だけ、おまけする
-        const t = d.since + (d.limit + 5) * S;
+        const t = this.ready() + (d.limit + 5) * S;
         if (now >= t) return { seat: i, why: 'late' };
         at = Math.min(at, t);
       }
@@ -583,7 +595,7 @@ export class Room extends DurableObject<Env> {
     const x = this.next();
     const now = Date.now();
     // 動かしてよい席が残っていれば、演出を待つ上限のところで必ず起きる
-    const at = Math.min(keep, this.bossDue(), !x ? Infinity : 'at' in x ? x.at : d.since + SLOW);
+    const at = Math.min(keep, this.bossDue(), !x ? Infinity : 'at' in x ? x.at : this.ready() + SLOW);
     if (!this.alarmAt) this.alarmAt = (await this.ctx.storage.getAlarm()) ?? 0;
     // もっと早く起きる予定があれば、そのときに決め直せばよい（書き込みの節約）
     if (this.alarmAt > now && this.alarmAt <= at + 400) return;

@@ -107,10 +107,57 @@ export function tell(ev: Ev, name: (i: number) => string, all: number): string |
   }
 }
 
+/** 盤の下に出す実況。だれの、どんな出来事か */
+export interface Cast { seats: number[]; text: string; kind?: Kind }
+/** 言うことが同じ人を、まとめる */
+const group = <E extends { seat: number }>(list: readonly E[], key: (e: E) => string): [string, number[]][] => {
+  const by = new Map<string, number[]>();
+  for (const e of list) by.set(key(e), [...(by.get(key(e)) ?? []), e.seat]);
+  return [...by];
+};
+/** まとめて見せる出来事を、1つの文にする。盤のまん中に札が出る出来事や、小さな出来事には出さない */
+export function gist(evs: readonly Ev[], name: (i: number) => string, all: number): Cast | null {
+  const ev = evs[0]!;
+  const who = (list: readonly number[]): string => (list.length === all && all > 1 ? 'みんな' : list.map(name).join('と'));
+  switch (ev.e) {
+    case 'day': case 'sky': case 'dusk': case 'die': case 'split': case 'join': case 'over': case 'mix': return null;
+    case 'turn': return { seats: [ev.seat], text: `${name(ev.seat)}の番。` };
+    case 'gain': {
+      const list = evs.filter((e) => e.e === 'gain' && e.water + e.food > 0) as Extract<Ev, { e: 'gain' }>[];
+      if (!list.length) return null;
+      // 同じだけ増えた人を、まとめて言う
+      const part = group(list, (e) => [e.water ? `水が${e.water}` : '', e.food ? `食料が${e.food}` : ''].filter(Boolean).join('、'));
+      return { seats: list.map((e) => e.seat), text: `${part.map(([what, seats]) => `${who(seats)}の${what}`).join('、')}増えた。` };
+    }
+    case 'meal': {
+      const poor = evs.filter((e) => e.e === 'meal' && e.lack > 0) as Extract<Ev, { e: 'meal' }>[];
+      if (!poor.length) return { seats: evs.map((e) => (e.e === 'meal' ? e.seat : 0)), text: `${who(evs.map((e) => (e.e === 'meal' ? e.seat : 0)))}、水と食料を1つずつ使った。` };
+      const what = new Set(poor.map((e) => (e.lack > 1 ? '水も食料も' : e.dry ? '水が' : '食料が')));
+      return { seats: poor.map((e) => e.seat), text: `${who(poor.map((e) => e.seat))}は${what.size === 1 ? [...what][0]! : '水や食料が'}足りず、疲れた。` };
+    }
+    case 'heal': return { seats: evs.map((e) => (e.e === 'heal' ? e.seat : 0)), text: `${who(evs.map((e) => (e.e === 'heal' ? e.seat : 0)))}の疲れが1つとれた。` };
+    case 'work': {
+      const list = evs as Extract<Ev, { e: 'work' }>[];
+      const seats = list.map((e) => e.seat);
+      if (list.length < 2) return { seats, text: tell(ev, name, all)!, kind: ev.plant };
+      const part = group(list, (e) => KIND[e.plant].name);
+      const up = list.filter((e) => e.kind).map((e) => `${name(e.seat)}の荷は${KIND[e.kind!].name}。`).join('');
+      return { seats, text: `${part.map(([what, own]) => `${who(own)}が${what}`).join('、')}を使った。${up}`, ...(part.length < 2 ? { kind: ev.plant } : {}) };
+    }
+    default: {
+      const text = tell(ev, name, all);
+      if (!text) return null;
+      const seats = 'seat' in ev ? ('who' in ev && typeof ev.who === 'number' && ev.e !== 'use' ? [ev.seat, ev.who] : [ev.seat]) : 'seats' in ev ? ev.seats : [];
+      const kind = ev.e === 'scrap' ? ev.stuff : ev.e === 'trader' ? ev.got : 'kind' in ev ? ev.kind : null;
+      return { seats, text, ...(kind ? { kind } : {}) };
+    }
+  }
+}
+
 /** ルールの早見 */
 export const guide = (r: Rule): { head: string; text: string }[] => [
   { head: '帰る', text: `${r.days}日目の午後、自分の番が終わったときに、SOSまで床がつながっていれば船に乗れます。ただし、夕食のあとの疲れが2つ以上だと乗れません。帰れた人の中で、点がいちばん高い人の勝ちです。` },
-  { head: '点', text: `金塊は1枚3点。「頼まれ物」は、自分だけが知っている札の種類で、これも1枚3点。ほかの札は${r.junk || 0}点です。疲れは1つにつき2点引かれます。同じ点なら、疲れの少ない人、次に、残った水と食料の多い人の勝ち。` },
+  { head: '点', text: `金塊は1枚3点。「頼まれ物」は、自分だけが知っている札の種類で、これも1枚3点。ほかの札は${r.junk || 0}点です。疲れは1つにつき2点引かれます。同じ点なら、疲れの少ない人、残った水と食料の多い人、SOSの近くにいて先に船に乗る人、の順で決まります。` },
   { head: '船便', text: `${r.mail}日目の午後、自分の番が終わったときにSOSとつながっていれば、札を1枚だけ先に船へ預けられます。その札の点は倍です。` },
   { head: '番', text: '1日に2回。午前は「先」の印の人から順に、午後は逆の順に回ります。印は毎日、次の人へ移ります。番が来たら、歩く、行動、手札の順に1つずつ。飛ばしてもかまいません。行動のあとは、もう歩けません。' },
   { head: '床', text: '色の濃い箱は、取るまで中身が分かりません。白い床は、だれかが札を置いた所。押すと、何の札かが見られます。絵がついているのは施設です。港とSOSは、だれにも取れません。' },
@@ -122,4 +169,5 @@ export const guide = (r: Rule): { head: string; text: string }[] => [
   { head: '夕方', text: '上かとなりにある雨水タンク、漁網、引き揚げ機を、どれか1つだけ使えます。そのあと食事で、水と食料が1つずつ減ります。足りないと、その分だけ疲れます。食後に両方余っていれば、1つずつ使って疲れを1つとれます。' },
   { head: '嵐', text: `夜にサイコロを振ります。1と2なら1人、3と4なら2人、5と6なら3人まで。「先」の人から順に当たり、自分の島の床を1枚ずつ流されます。どれを流すかは、本人が選びます。${r.gale ? `${r.days - 1}日目の夜は大嵐で、全員です。` : ''}` },
   { head: '最後の日', text: r.floatLast ? '何も変わりません。' : '海が荒れて、箱を浮かべられません。橋は手札で架けます。' },
+  { head: '待つ間', text: 'ほかの人が何をしたかは、手元の上の黒い札に出ます。海を押すと、見終わるのを待たずに次へ進みます。見せる速さは、設定で選べます。' },
 ];

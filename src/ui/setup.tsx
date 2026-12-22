@@ -4,8 +4,8 @@ import { FOLK } from '../cpu/folk.ts';
 import { Btn, Head, Icon, Paper } from './parts.tsx';
 import { prefs, setPrefs } from './prefs.ts';
 
-/** 1局の長さの目安。人が多いほど、考える時間がのびる */
-export const span = (days: number, people: number): string => `${Math.round((days * (0.9 + 0.85 * people)) / 5) * 5}分ほど`;
+/** 1局の長さの目安。席の数だけ見る番がふえ、人の数だけ考える時間がのびる */
+export const span = (days: number, seats: number, people: number): string => `${Math.round((days * (0.17 + 0.375 * seats + 0.5 * people)) / 5) * 5}分ほど`;
 
 export interface Plan { who: number; mates: number[]; rule: string }
 const draw = (who: number, n: number, not: number[] = []): number[] => {
@@ -50,8 +50,8 @@ export function Setup({ onClose, onStart, warn }: { onClose: () => void; onStart
       </div>
       <h3>迎えが来るまで</h3>
       <div class="seg" role="radiogroup" aria-label="日数">
-        <button type="button" role="radio" aria-checked={rule === 'six'} class={rule === 'six' ? 'on' : ''} onClick={() => setRule('six')}>6日<small>{span(6, 1)}</small></button>
-        <button type="button" role="radio" aria-checked={rule === 'ten'} class={rule === 'ten' ? 'on' : ''} onClick={() => setRule('ten')}>10日<small>{span(10, 1)}</small></button>
+        <button type="button" role="radio" aria-checked={rule === 'six'} class={rule === 'six' ? 'on' : ''} onClick={() => setRule('six')}>6日<small>{span(6, mates.length + 1, 1)}</small></button>
+        <button type="button" role="radio" aria-checked={rule === 'ten'} class={rule === 'ten' ? 'on' : ''} onClick={() => setRule('ten')}>10日<small>{span(10, mates.length + 1, 1)}</small></button>
       </div>
       {warn && <p class="dim">途中の対局は、新しく始めると消えます。</p>}
     </Paper>

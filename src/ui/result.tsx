@@ -34,8 +34,10 @@ function decider(g: Game): string {
   const level = lines.filter((l) => l.saved && l.total === top.total);
   if (level.length === winners.length) return '';
   const who = winners.map((i) => g.name(i)).join('と');
+  const left = (l: { seat: number }): number => g.view.seats[l.seat]!.water + g.view.seats[l.seat]!.food;
   const fresh = level.filter((l) => l.tired === top.tired);
-  const why = fresh.length === level.length ? '水と食料が多く残った' : fresh.length > winners.length ? '疲れが少なく、水と食料も多い' : '疲れの少ない';
+  const full = fresh.filter((l) => left(l) === left(top));
+  const why = full.length > winners.length ? 'SOSの近くにいて、先に船に乗った' : fresh.length === level.length ? '水と食料が多く残った' : fresh.length > winners.length ? '疲れが少なく、水と食料も多い' : '疲れの少ない';
   return `点は同じ。${why}${who}の勝ち。`;
 }
 

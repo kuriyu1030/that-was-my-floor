@@ -57,7 +57,7 @@ export class Net implements Host {
   old = false;
   /** 考える時間の終わり（この端末の時計で）。なければ 0 */
   until = 0;
-  /** 最後に進んだ時刻（この端末の時計で） */
+  /** 最後に進んで、それを見終わった時刻（この端末の時計で） */
   since = Date.now();
   onSay: (seat: number, line: number) => void = () => {};
   onChange: () => void = () => {};
@@ -132,6 +132,7 @@ export class Net implements Host {
   /** 見終わったと伝える。ひと呼吸おくのは、CPUの返しが早すぎないように */
   idle(): void {
     clearTimeout(this.nod);
+    if (!this.free) this.since = Date.now();
     this.free = true;
     if (this.wait) return;
     this.nod = window.setTimeout(() => {

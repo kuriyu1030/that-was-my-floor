@@ -3,7 +3,7 @@ import { BODY, HEAD, HEADS, WEAR, body } from './folk.ts';
 import type { Face } from './folk.ts';
 import { INK, Sheet } from './ink.ts';
 import { LABELS } from './labels.ts';
-import { BIT, BITS, SKIES, SKY, TOOLS_ART, boat, die, net, pennant, ship, title, titleCrate } from './scenes.ts';
+import { BIT, BITS, SKIES, SKY, TOOLS_ART, boat, die, net, now, pennant, ship, title, titleCrate } from './scenes.ts';
 import { FRAME, FRAMES, ICONS, appIcon, grain, icon, mark } from './ui.ts';
 import { BOX, CRATES, SEAT, bare, port, shut, sos } from './things.ts';
 
@@ -120,6 +120,7 @@ function boardPieces(): Piece[] {
     p('port', BOX.w, BOX.h, port),
     p('net', 140, 140, net),
     p('boat', 130, 110, boat),
+    p('now', 40, 36, now),
     ...[0, 1, 2, 3].map((i) => p(`body${i}`, BODY.w, BODY.h, (s) => body(s, i))),
     ...FOLK.map((f) => p(`wear-${f.id}`, BODY.w, BODY.h, WEAR[f.id]!)),
     ...SEAT.map((c, i) => p(`flag${i}`, 60, 70, (s) => pennant(s, i, c))),

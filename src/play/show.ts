@@ -3,10 +3,11 @@ import { ambience, music, sfx as snd } from '../audio/sound.ts';
 import { KIND_OF, isPlant } from '../rules/cards.ts';
 import type { Kind } from '../rules/cards.ts';
 import type { Ev } from '../rules/flow.ts';
-import { SOS, around } from '../rules/grid.ts';
-import { GY, back, both, lin, out, wx, wy } from '../scene/stage.ts';
+import { SOS, around, dist } from '../rules/grid.ts';
+import { DECK, back, both, lin, out, wx, wy } from '../scene/stage.ts';
 import type { Crate, Doll, Prop } from '../scene/stage.ts';
 import type { Game } from './game.ts';
+import { BOARD, read } from './pace.ts';
 
 const idOf = (k: Kind): number => KIND_OF.indexOf(k);
 
@@ -21,7 +22,7 @@ async function lift(g: Game, d: Doll, name: string, o: Partial<Prop> = {}, hold 
   s.props.delete(p);
 }
 /** 増えたり減ったりした数だけ、しずくと缶を出す */
-async function icons(g: Game, d: Doll, water: number, food: number, up: boolean): Promise<void> {
+async function icons(g: Game, d: Doll, water: number, food: number, up: boolean, hold = 230): Promise<void> {
   const { stage: s } = g;
   const list = [...Array<string>(water).fill('drop'), ...Array<string>(food).fill('tin')];
   if (!list.length) return;
@@ -32,7 +33,7 @@ async function icons(g: Game, d: Doll, water: number, food: number, up: boolean)
     if (up) {
       snd(name === 'drop' ? 'water' : 'food');
       await s.tw.go(300, (t) => { p.k = 0.86 * t; p.z = 84 + 36 * t; }, back);
-      await s.tw.wait(230);
+      await s.tw.wait(hold);
       await s.tw.go(200, (t) => { p.k = 0.86 * (1 - t); p.z = 120 - 50 * t; }, lin);
     } else {
       await s.tw.go(160, (t) => { p.k = 0.8 * t; }, back);
@@ -55,17 +56,17 @@ async function fetch(g: Game, c: Crate, d: Doll, kind: Kind | null): Promise<voi
     const p = s.prop('card', c.x, c.y, c.z, { kind, k: 0.4 });
     if (!c.kind) snd('reveal');
     s.crates.delete(c.cell);
-    // 自分が取った物は、大きく見せる
-    const big = d === s.dolls[g.host.me] ? 1.15 : 0.74;
-    await s.tw.go(200, (t) => { p.k = 0.4 + (big - 0.4) * t; p.z = 128 + 34 * big * t; }, back);
-    await s.tw.wait(big > 1 ? 560 : 380);
+    // 自分が取った物は、いっそう大きく見せる
+    const big = d === s.dolls[g.host.me] ? 1.15 : 0.94;
+    await s.tw.go(220, (t) => { p.k = 0.4 + (big - 0.4) * t; p.z = 128 + 34 * big * t; }, back);
+    await s.tw.wait(g.brief ? 380 : 850);
     const z = p.z;
     await s.tw.go(190, (t) => { p.k = big * (1 - t); p.z = z - (z - 78) * t; }, lin);
     s.props.delete(p);
     return;
   }
-  await s.tw.wait(170);
-  await s.tw.go(170, (t) => { c.k = 0.64 * (1 - t); c.z = 128 - 52 * t; }, lin);
+  await s.tw.wait(320);
+  await s.tw.go(190, (t) => { c.k = 0.64 * (1 - t); c.z = 128 - 52 * t; }, lin);
   s.crates.delete(c.cell);
 }
 /** 物が弧を描いて飛ぶ */
@@ -95,7 +96,7 @@ async function gone(g: Game, c: number, how: 'smash' | 'wash', kind: Kind | null
     s.spray(b.x, b.y + 20, 12, 1.2);
     s.shake(12);
     s.crates.delete(c);
-    await s.tw.wait(380);
+    await s.tw.wait(g.brief ? 380 : 700);
     return;
   }
   // 島の外側へ流す
@@ -117,6 +118,14 @@ async function gone(g: Game, c: number, how: 'smash' | 'wash', kind: Kind | null
   s.crates.delete(c);
 }
 
+/** 場面が変わる前の、ひと呼吸 */
+const rest = (g: Game): Promise<void> => g.stage.tw.wait(g.brief ? 0 : 420);
+/** まん中の札をしまう。しまい終わってから、次へ */
+async function clear(g: Game): Promise<void> {
+  g.banner(null);
+  await g.stage.tw.wait(g.brief ? 0 : 300);
+}
+
 /** 自分の足場を取られた・壊された人が驚く */
 function startle(g: Game, cell: number, by: number): void {
   const isle = g.before(cell);
@@ -135,16 +144,21 @@ export async function show(g: Game, ev: Ev): Promise<void> {
   const seat = 'seat' in ev ? ev.seat : -1;
   const d = s.dolls[seat];
   const p = disp.seats[seat];
+  // 自分の手は手早く、ほかの人の手は、何を使ったかが読めるだけ間を取る
+  const by = (own: number, other: number): number => (g.own(seat) ? own : other);
   switch (ev.e) {
     case 'day': {
       disp.day = ev.day;
       disp.first = ev.first;
       disp.phase = { t: 'dawn', isles: [], i: 0, ev: -1, ask: null, need: [], ans: [], left: 0 };
+      s.point(-1);
       void s.mist(false);
+      await rest(g);
       g.banner({ t: 'day', day: ev.day });
       snd('day');
-      await Promise.all([s.turnTo('dawn', 900), tw.wait(ev.day === 1 ? 700 : 1150)]);
-      g.banner(null);
+      const { days, mail } = disp.rule;
+      await Promise.all([s.turnTo('dawn', 1100), tw.wait(g.brief ? 900 : BOARD.day(ev.day === mail || ev.day >= days - 1))]);
+      await clear(g);
       return;
     }
     case 'toolset': if (d) { snd('tap'); await s.nudge(d); } return;
@@ -154,8 +168,8 @@ export async function show(g: Game, ev: Ev): Promise<void> {
       if (ev.sky === 'fog') void s.mist(true);
       else void s.mist(false);
       for (const i of ev.seats) void s.nudge(s.dolls[i]!, 0.07);
-      await tw.wait(g.brief ? 700 : 1450);
-      g.banner(null);
+      await tw.wait(g.brief ? 700 : BOARD.sky(ev.seats.includes(g.host.me)));
+      await clear(g);
       return;
     }
     case 'gain': {
@@ -163,7 +177,7 @@ export async function show(g: Game, ev: Ev): Promise<void> {
       if (ev.why === 'gather') void s.nudge(d, 0.16);
       p.water = Math.min(3, p.water + ev.water);
       p.food = Math.min(3, p.food + ev.food);
-      await icons(g, d, ev.water, ev.food, true);
+      await icons(g, d, ev.water, ev.food, true, by(260, 620));
       g.bump();
       return;
     }
@@ -171,9 +185,10 @@ export async function show(g: Game, ev: Ev): Promise<void> {
       if (!d || !ev.lost) return;
       snd('card');
       const [n, o] = cardProp(ev.lost);
-      await toss(g, n, [d.x, d.y, 80], [d.x + 90, d.y, 0], 380, 50, o, 1.4);
+      await toss(g, n, [d.x, d.y, 80], [d.x + 90, d.y, 0], 480, 50, o, 1.4);
       const [m, q] = cardProp(ev.got);
-      await toss(g, m, [d.x + 90, d.y, 0], [d.x, d.y, 80], 380, 60, q, -0.4);
+      await toss(g, m, [d.x + 90, d.y, 0], [d.x, d.y, 80], 480, 60, q, -0.4);
+      await lift(g, d, m, { ...q, k: ev.got ? 0.9 : 0.44 }, by(700, 700));
       return;
     }
     case 'peek': {
@@ -215,6 +230,7 @@ export async function show(g: Game, ev: Ev): Promise<void> {
       void s.mist(false);
       void s.turnTo(ev.half ? 'pm' : 'am');
       s.whole();
+      s.point(ev.seat);
       g.bump();
       if (ev.seat === g.host.me) snd('turn');
       if (d) await s.nudge(d, 0.15);
@@ -238,7 +254,7 @@ export async function show(g: Game, ev: Ev): Promise<void> {
       if (!c || !d || !p) return;
       startle(g, ev.at, seat);
       snd('take');
-      await s.pull(c);
+      await s.pull(c, by(110, 420));
       await Promise.all([fetch(g, c, d, ev.kind), s.nudge(d, 0.18)]);
       if (ev.kind === 'G' || (ev.kind && ev.kind === p.wish)) { snd('gold'); s.burst('spark', d.x, d.y, 100, 7, 0.7, 0.55); s.mood(d, 1); }
       p.hand.push(ev.kind ? idOf(ev.kind) : -1);
@@ -250,7 +266,7 @@ export async function show(g: Game, ev: Ev): Promise<void> {
       if (d) void s.nudge(d, 0.14);
       void giveWay(g, ev.at);
       await Promise.all(ev.at.map(async (c, i) => {
-        await tw.wait(i * 130);
+        await tw.wait(i * by(130, 420));
         const b = s.crate(c, { t: 'C', n: -1, up: false, seen: 0 });
         void tw.wait(250).then(() => snd('splash'));
         await s.land(b, 120);
@@ -263,15 +279,15 @@ export async function show(g: Game, ev: Ev): Promise<void> {
       p.hand.pop();
       g.bump();
       const k = ev.kind;
-      if (k === 'W' || k === 'F') { snd('card'); await lift(g, d, 'card', { kind: k, k: 0.6 }, 260); return; }
+      if (k === 'W' || k === 'F') { snd('card'); await lift(g, d, 'card', { kind: k, k: by(0.7, 0.94) }, by(300, 800)); return; }
       if (k === 'X' && ev.at !== undefined) {
         snd('card');
-        await lift(g, d, 'card', { kind: k, k: 0.6 }, 240);
+        await lift(g, d, 'card', { kind: k, k: by(0.7, 0.94) }, by(300, 800));
         snd('cannon');
         s.puff(d.x, d.y, 60, 6, 0.9);
         void s.nudge(d, 0.24);
         startle(g, ev.at, seat);
-        await toss(g, 'ball', [d.x, d.y, 60], [wx(ev.at), wy(ev.at), 8], 520, 130, { k: 0.8 });
+        await toss(g, 'ball', [d.x, d.y, 60], [wx(ev.at), wy(ev.at), 8], 620, 130, { k: 0.8 });
         snd('boom');
         await gone(g, ev.at, 'smash');
         s.frame();
@@ -279,6 +295,8 @@ export async function show(g: Game, ev: Ev): Promise<void> {
       }
       if (k === 'A' && ev.who !== undefined) {
         const e = s.dolls[ev.who]!;
+        snd('card');
+        await lift(g, d, 'card', { kind: k, k: by(0.7, 0.94) }, by(120, 700));
         snd('throw');
         void s.nudge(d, 0.2);
         const n = s.prop('net', d.x, d.y, 60, { k: 0.12 });
@@ -293,6 +311,8 @@ export async function show(g: Game, ev: Ev): Promise<void> {
         return;
       }
       if (k === 'B' && ev.at !== undefined) {
+        snd('card');
+        await lift(g, d, 'card', { kind: k, k: by(0.7, 0.94) }, by(120, 700));
         const [x, y] = [d.x, d.y];
         const b = s.prop('boat', x, y + 8, 6, { k: 0, front: false });
         snd('boat');
@@ -309,6 +329,8 @@ export async function show(g: Game, ev: Ev): Promise<void> {
         return;
       }
       if (k === 'H' && ev.at !== undefined) {
+        snd('card');
+        await lift(g, d, 'card', { kind: k, k: by(0.7, 0.94) }, by(120, 700));
         startle(g, ev.at, seat);
         await haul(g, d, ev.at, ev.got ?? null, 'hook');
         p.hand.push(ev.got ? idOf(ev.got) : -1);
@@ -331,10 +353,10 @@ export async function show(g: Game, ev: Ev): Promise<void> {
       p.hand.pop();
       snd('card');
       void giveWay(g, [ev.at]);
-      await toss(g, 'card', [d.x, d.y, 90], [wx(ev.at), wy(ev.at), 40], 300, 40, { kind: ev.kind, k: 0.6 });
+      await toss(g, 'card', [d.x, d.y, 90], [wx(ev.at), wy(ev.at), 40], 380, 40, { kind: ev.kind, k: by(0.6, 0.9) });
       // 何を置いたのかが読めるだけ、間を取る。床になったら、絵は残らない
-      const p2 = s.prop('card', wx(ev.at), wy(ev.at), 40, { kind: ev.kind, k: 0.6 });
-      await tw.wait(isPlant(ev.kind) ? 60 : 260);
+      const p2 = s.prop('card', wx(ev.at), wy(ev.at), 40, { kind: ev.kind, k: by(0.6, 0.9) });
+      await tw.wait(by(isPlant(ev.kind) ? 60 : 260, 760));
       s.props.delete(p2);
       void tw.wait(200).then(() => snd('splash'));
       await s.land(s.crate(ev.at, { t: 'C', n: idOf(ev.kind), up: true, seen: 0 }), 40);
@@ -345,7 +367,8 @@ export async function show(g: Game, ev: Ev): Promise<void> {
       if (!d || !p) return;
       p.hand.pop();
       snd('scrap');
-      const c = s.prop('card', d.x, d.y, 118, { kind: ev.stuff, k: 0.6 });
+      const c = s.prop('card', d.x, d.y, 118, { kind: ev.stuff, k: by(0.6, 0.9) });
+      await tw.wait(by(60, 560));
       await tw.go(260, (t) => { c.rot = Math.sin(t * 30) * 0.16; }, lin);
       s.props.delete(c);
       s.burst('splint', d.x, d.y, 118, 9, 0.8, 0.6);
@@ -359,9 +382,9 @@ export async function show(g: Game, ev: Ev): Promise<void> {
       const x = (d.x + e.x) / 2;
       const y = Math.min(d.y, e.y);
       const cards = ev.kinds.map((k, i) => s.prop('card', x + (i - 1) * 62, y, 40, { kind: k, k: 0 }));
-      await Promise.all([s.nudge(d, 0.2), s.nudge(e, 0.2), ...cards.map((c, i) => tw.wait(i * 130).then(() => tw.go(380, (t) => { c.k = 0.66 * t; c.z = 40 + 100 * t; }, back)))]);
-      await tw.wait(700);
-      await tw.go(200, (t) => { for (const c of cards) c.k = 0.66 * (1 - t); });
+      await Promise.all([s.nudge(d, 0.2), s.nudge(e, 0.2), ...cards.map((c, i) => tw.wait(i * 130).then(() => tw.go(380, (t) => { c.k = 0.72 * t; c.z = 40 + 100 * t; }, back)))]);
+      await tw.wait(g.brief ? 700 : 1500);
+      await tw.go(200, (t) => { for (const c of cards) c.k = 0.72 * (1 - t); });
       for (const c of cards) s.props.delete(c);
       return;
     }
@@ -370,7 +393,7 @@ export async function show(g: Game, ev: Ev): Promise<void> {
       snd('card');
       p.hand.push(idOf(ev.kind));
       p.toolUsed = p.toolUsed || false;
-      await lift(g, d, 'card', { kind: ev.kind, k: 0.6 }, 420);
+      await lift(g, d, 'card', { kind: ev.kind, k: by(0.8, 0.94) }, by(420, 700));
       g.bump();
       return;
     }
@@ -399,7 +422,7 @@ export async function show(g: Game, ev: Ev): Promise<void> {
       p.hand.push(ev.kind ? idOf(ev.kind) : -1);
       g.bump();
       const [n, o] = cardProp(ev.kind);
-      await lift(g, d, n, { ...o, k: ev.kind ? 0.6 : 0.44 }, 380);
+      await lift(g, d, n, { ...o, k: ev.kind ? 0.9 : 0.44 }, by(520, 700));
       return;
     }
     case 'craneAsk': case 'dealOpen': case 'pitch': {
@@ -419,8 +442,8 @@ export async function show(g: Game, ev: Ev): Promise<void> {
       const throwAll = async (from: Doll, to: Doll, x: { cards: (Kind | null)[]; water: number; food: number }): Promise<void> => {
         const list: [string, Partial<Prop>][] = [...x.cards.map(cardProp), ...Array<[string, Partial<Prop>]>(x.water).fill(['drop', { k: 0.8 }]), ...Array<[string, Partial<Prop>]>(x.food).fill(['tin', { k: 0.8 }])];
         await Promise.all(list.map(async ([n, o], i) => {
-          await tw.wait(i * 110);
-          await toss(g, n, [from.x, from.y, 84], [to.x, to.y, 84], 520, 70, o, 0.6);
+          await tw.wait(i * 160);
+          await toss(g, n, [from.x, from.y, 84], [to.x, to.y, 84], 760, 80, o, 0.6);
         }));
       };
       await Promise.all([throwAll(d, e, ev.gave), throwAll(e, d, ev.got)]);
@@ -475,19 +498,21 @@ export async function show(g: Game, ev: Ev): Promise<void> {
     }
     case 'dusk': {
       disp.phase = { t: 'dusk', step: 'work', need: [], ans: [] };
+      s.point(-1);
       void boatOut(g);
+      await rest(g);
       g.banner({ t: 'dusk' });
       snd('dusk');
       s.whole();
-      await Promise.all([s.turnTo('dusk', 900), tw.wait(1050)]);
-      g.banner(null);
+      await Promise.all([s.turnTo('dusk', 1100), tw.wait(g.brief ? 1050 : BOARD.dusk)]);
+      await clear(g);
       return;
     }
     case 'work': {
       const c = s.crates.get(ev.at);
       if (!d || !c) return;
       snd('work');
-      await tw.go(300, (t) => { c.glow = Math.sin(t * Math.PI); c.z = Math.sin(t * Math.PI) * 8; }, lin);
+      await tw.go(by(300, 560), (t) => { c.glow = Math.sin(t * Math.PI); c.z = Math.sin(t * Math.PI) * 8; }, lin);
       c.glow = c.z = 0;
       if (ev.plant === 'T') {
         const [n, o] = cardProp(ev.kind);
@@ -528,14 +553,15 @@ export async function show(g: Game, ev: Ev): Promise<void> {
     case 'die': {
       disp.phase = { t: 'night', die: ev.n, need: ev.seats };
       g.bump();
-      await s.turnTo('storm', 700);
+      await rest(g);
+      await s.turnTo('storm', 900);
       snd('thunder');
       void s.lightning();
       g.banner({ t: 'die', n: ev.n, seats: ev.seats });
       snd('dice');
       // 目が止まってから、だれの島かを読めるだけ待つ
-      await tw.wait(ev.n ? 2250 : 1600);
-      g.banner(null);
+      await tw.wait(g.brief ? 1900 : ev.n ? BOARD.die : BOARD.die - 800);
+      await clear(g);
       const i = ev.seats[Math.floor(Math.random() * ev.seats.length)];
       if (i !== undefined) g.chat(i, 'storm');
       return;
@@ -551,9 +577,8 @@ export async function show(g: Game, ev: Ev): Promise<void> {
     case 'split': case 'join': {
       s.ripple(wx(ev.at), wy(ev.at));
       snd(ev.e);
-      const mine = disp.seats[g.host.me]?.at;
-      if (ev.e === 'split' && mine !== undefined && ev.parts.some((x) => x.length) && g.before(ev.at).has(mine)) g.note('島が分かれた', 'split');
-      if (ev.e === 'join' && g.host.me >= 0 && ev.seats.includes(g.host.me) && ev.seats.length > 1) g.note('島がつながった', 'link');
+      const text = g.told() ? null : g.isle(ev);
+      if (text) g.note(text, ev.e === 'split' ? 'split' : 'link');
       return;
     }
     case 'over': await finale(g, ev.result); return;
@@ -630,46 +655,85 @@ async function boatOut(g: Game): Promise<void> {
   s.props.delete(b);
 }
 
-/** 迎えの船が来て、乗れる人だけを乗せて帰る */
+/** 乗った人が立つ間隔と、船の大きさ */
+const SEATS = 74;
+const BIG = 1.5;
+/** 迎えの船が来て、乗れる人だけを乗せて帰る。船は、いちばん手前の箱より、さらに手前に着ける */
 async function finale(g: Game, result: { lines: { seat: number; saved: boolean }[] }): Promise<void> {
   const { stage: s } = g;
+  const { tw } = s;
   if (!g.brief) { music(null); ambience('sea'); }
-  s.whole();
-  const top = Math.min(...[...s.crates.values()].map((c) => c.y));
-  const ship = s.prop('ship', wx(SOS) + 900, Math.max(top - 60, wy(SOS) - GY * 2.4), 0, { k: 1, under: true, keep: true });
-  const gold = s.turnTo('dawn', 1600);
-  g.banner({ t: 'ship' });
+  const xs = [...s.crates.values()].map((c) => c.x);
+  const X = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const Y = Math.max(...[...s.crates.values()].map((c) => c.y)) + 264;
+  s.point(-1);
+  s.berth = { x0: X - 262, x1: X + 262, y0: Y - 180, y1: Y + 108 };
+  if (g.brief) s.whole();
+  else {
+    // 手元はもう使わない。画面いっぱいで見せる
+    g.finale = true;
+    s.open();
+  }
+  const from = s.reach() + 290;
+  const ship = s.prop('ship', X + from, Y, 0, { k: BIG, front: false, keep: true });
+  const hull = s.prop('hull', X + from, Y, 0, { k: BIG, keep: true });
+  /** 船を動かす。煙をはき、水をけたてる */
+  let puff = 0;
+  const sail = (x: number, rot = 0): void => {
+    ship.x = hull.x = x;
+    ship.rot = hull.rot = rot;
+    if (tw.clock - puff < 190) return;
+    puff = tw.clock;
+    s.puff(x + 40, Y, 176, 1, 0.9);
+    s.puff(x + 106, Y, 176, 1, 0.9);
+    s.ripple(x - 150, Y + 30);
+  };
+  const gold = s.turnTo('dawn', 2000);
+  g.caption('迎えの船が来た。');
   snd('horn');
-  await Promise.all([gold, s.tw.go(2300, (t) => { ship.x = wx(SOS) + 40 + 860 * (1 - t); ship.rot = Math.sin(t * 9) * 0.012; }, out)]);
-  g.banner(null);
-  const saved = result.lines.filter((l) => l.saved).map((l) => l.seat);
-  for (const [n, i] of saved.entries()) {
+  await Promise.all([gold, tw.go(BOARD.ship, (t) => sail(X + from * (1 - t), Math.sin(t * 9) * 0.01), out)]);
+  if (g.gone) return;
+  snd('bell');
+  // 停まっている間は、船べりに波が寄せる
+  let moored = true;
+  void (async () => { for (let n = 0; moored && !g.gone && !tw.rush; n++) { s.ripple(X + [-120, 70, -30, 150][n % 4]!, Y + 88); await tw.wait(760); } })();
+  await tw.wait(500);
+  // SOSに近い人から順に、左から乗る。船べりに足がかくれる高さに立たせる
+  const far = (i: number): number => dist(g.disp.seats[i]!.at, SOS);
+  const crew = result.lines.filter((l) => l.saved).map((l) => l.seat).sort((a, b) => far(a) - far(b) || s.dolls[a]!.x - s.dolls[b]!.x);
+  for (const [n, i] of crew.entries()) {
     // 見終わる前に、次の対局が始まることがある
     if (g.gone) return;
     const d = s.dolls[i]!;
-    s.mood(d, 1, 6000);
+    const [dx, dy] = [16 + (n - (crew.length - 1) / 2) * SEATS, (DECK - 130) * BIG + 17];
+    g.caption(`${g.name(i)}が乗った。`, [i]);
+    s.mood(d, 1, 60_000);
     snd('hop');
-    await s.hop(d, ship.x - 96 + n * 52, ship.y + 12, 150, 560);
-    d.k = 0.62;
-    d.y = ship.y - 2;
+    void tw.go(700, (t) => { d.k = 1 - 0.12 * t; }, lin);
+    await s.hop(d, X + dx, Y + dy, 170, 700);
+    d.on = { p: ship, dx, dy };
     snd('gold');
-    if (n === 0) g.chat(i, 'ship');
+    s.burst('spark', X + dx, Y + dy, 90, 6, 0.6, 0.5);
+    if (n === crew.length - 1) g.chat(crew.find((k) => k !== g.host.me) ?? i, 'ship');
+    await tw.wait(g.brief ? 100 : 560);
   }
-  for (const l of result.lines) {
-    if (l.saved) continue;
-    s.mood(s.dolls[l.seat], 2, 5000);
-    g.chat(l.seat, 'left');
+  const left = result.lines.filter((l) => !l.saved).map((l) => l.seat);
+  if (left.length && !g.gone) {
+    const worn = left.filter((i) => g.disp.seats[i]!.booked === 'yes');
+    const text = `${crew.length ? `${left.map((i) => g.name(i)).join('と')}は` : 'だれも'}乗れなかった。${!worn.length ? 'SOSまで床がつながっていない。' : worn.length === left.length ? '疲れがたまっている。' : ''}`;
+    g.caption(text, left);
+    snd('no');
+    for (const i of left) { s.mood(s.dolls[i], 2, 60_000); void s.shiver(s.dolls[i]!); g.chat(i, 'left'); }
+    await tw.wait(g.brief ? 700 : read(text) + 300);
   }
-  await s.tw.wait(700);
   if (g.gone) return;
-  if (saved.length) {
-    snd('horn');
-    const x = ship.x;
-    const crew = saved.map((i) => s.dolls[i]!);
-    const xs = crew.map((d) => d.x);
-    await s.tw.go(2600, (t) => { ship.x = x - 900 * t; crew.forEach((d, n) => { d.x = xs[n]! - 900 * t; }); }, (t) => t * t);
-    for (const d of crew) d.off = true;
-  } else await s.tw.wait(900);
+  g.caption(crew.length ? '船が出る。' : '船は、だれも乗せずに帰っていく。', crew);
+  snd('horn');
+  moored = false;
+  await tw.go(3200, (t) => sail(X - from * t, Math.sin(t * 12) * 0.008), (t) => t * t);
+  for (const i of crew) { const d = s.dolls[i]!; d.off = true; d.on = null; }
   s.props.delete(ship);
-  if (!g.brief && !g.gone) music(g.host.me < 0 || saved.includes(g.host.me) ? 'win' : 'lose');
+  s.props.delete(hull);
+  await tw.wait(g.brief ? 200 : 700);
+  if (!g.brief && !g.gone) music(g.host.me < 0 || crew.includes(g.host.me) ? 'win' : 'lose');
 }
