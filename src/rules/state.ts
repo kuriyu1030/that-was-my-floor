@@ -18,6 +18,18 @@ export interface Rule {
   floatLast: boolean;
   /** 頼まれ物を配るか */
   wish: boolean;
+  /** 調達で得る量 */
+  gather: number;
+  /** 金塊でも頼まれ物でもない札の点 */
+  junk: number;
+  /** 中間便。plus=どの札でも追加2点、double=送った宝の点が2倍 */
+  post: 'plus' | 'double';
+  /** 解体。build=新しい札を表で建てる、boxes=裏向きの箱2つにばらして浮かべる */
+  scrap: 'build' | 'boxes';
+  /** 最後の夜は、全員が1枚ずつ床を失うか */
+  gale: boolean;
+  /** 同点のとき、残った水と食料で決めるか */
+  tieBreak: boolean;
   /** 選ぶ余地のない処理を聞かずに進めるか */
   brisk: boolean;
 }
@@ -45,6 +57,8 @@ export interface Seat {
   tired: number;
   /** 札の番号。他人の分は -1 で埋めて送る */
   hand: number[];
+  /** 手札のうち、全員が見て知っている札 */
+  shown: number[];
   /** 前に置かれた投げ網の札。なければ -1 */
   snare: number;
   /** 中間便に預けた札。なければ -1 */
@@ -84,6 +98,8 @@ export interface Turn {
   sub: Sub | null;
   /** 手番でない人から持ちかけられている取引 */
   pitches: { who: number; ver: number; terms: Terms }[];
+  /** この番に取引やクレーンを断った人（断った回数だけ並ぶ） */
+  refused: number[];
 }
 
 export type Phase =
@@ -143,7 +159,8 @@ export interface State {
 /** 計画書どおりのルール */
 export const PLAN: Rule = {
   id: 'plan', days: 10, mail: 5, toolDays: [1, 6], start: 3,
-  floatLast: true, wish: false, brisk: false,
+  floatLast: true, wish: false, gather: 1, junk: 1,
+  post: 'plus', scrap: 'build', gale: false, tieBreak: false, brisk: false,
 };
 
 /** 港ごとの [港, 脇A, 脇B, 橋, 沖] */
@@ -228,6 +245,7 @@ export function create(o: Setup): State {
     food: o.rule.start,
     tired: 0,
     hand: [],
+    shown: [],
     snare: -1,
     mail: -1,
     booked: 'yet',

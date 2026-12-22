@@ -63,7 +63,7 @@ export class Table {
       const done = half === 0 ? am < i : s.n - 1 - am < i;
       p.turns = (day - 1) * 2 + half + (done ? 1 : 0);
     });
-    s.phase = { t: 'turn', half, i, seat, step: 0, from: s.seats[seat]!.at, net: false, dealt: [], sub: null, pitches: [] };
+    s.phase = { t: 'turn', half, i, seat, step: 0, from: s.seats[seat]!.at, net: false, dealt: [], sub: null, pitches: [], refused: [] };
     return this;
   }
   /** 取引の条件。give / want は「札の記号＋水の数＋食料の数」 */

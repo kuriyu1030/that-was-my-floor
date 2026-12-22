@@ -4,7 +4,7 @@ import {
   boatCells, boxesOn, canDive, canFloat, cannonCells, craneSeats, dealSeats, driftCells, harpoonCells,
   hookCells, plantCells, radioSeats, seaBeside, snareSeats, stormCells, supply, takeable, toolAlive, walkable,
 } from '../src/rules/can.ts';
-import { termsProblem } from '../src/rules/flow.ts';
+import { termsProblem, weary } from '../src/rules/flow.ts';
 import type { Cmd } from '../src/rules/flow.ts';
 import type { State, Terms } from '../src/rules/state.ts';
 
@@ -46,7 +46,7 @@ export function randomCmd(v: State, seat: number, rnd: () => number): Cmd {
   const out: Cmd[] = [{ c: 'end' }];
   const w = [...walkable(v, seat).keys()];
   if (w.length) out.push({ c: 'walk', to: any(w) }, { c: 'walk', to: any(w) });
-  const d = dealSeats(v, seat);
+  const d = dealSeats(v, seat).filter((i) => !weary(p, i));
   if (d.length) {
     const who = any(d);
     const x = randomTerms(v, seat, who, rnd);
@@ -70,7 +70,10 @@ export function randomCmd(v: State, seat: number, rnd: () => number): Cmd {
       const k = KIND_OF[id]!;
       if (sea.length) {
         out.push({ c: 'lay', card: id, at: any(sea) });
-        if (supply(v)) out.push({ c: 'scrap', card: id });
+        if (supply(v)) {
+          if (v.rule.scrap === 'build') out.push({ c: 'scrap', card: id });
+          else if (canFloat(v)) out.push({ c: 'scrap', card: id, at: some(1 + Math.floor(rnd() * 2), sea) });
+        }
       }
       if (!canUse(k)) continue;
       if (k === 'W' || k === 'F') out.push({ c: 'use', card: id });
@@ -78,7 +81,7 @@ export function randomCmd(v: State, seat: number, rnd: () => number): Cmd {
       if (cells.length) out.push({ c: 'use', card: id, at: any(cells) });
       const who = k === 'A' ? snareSeats(v, seat) : [];
       if (who.length) out.push({ c: 'use', card: id, who: any(who) });
-      const far = k === 'L' ? radioSeats(v, seat) : [];
+      const far = k === 'L' ? radioSeats(v, seat).filter((i) => !weary(p, i)) : [];
       if (far.length) {
         const to = any(far);
         const x = randomTerms(v, seat, to, rnd, id);
@@ -86,7 +89,8 @@ export function randomCmd(v: State, seat: number, rnd: () => number): Cmd {
       }
     }
     if (me.tool && !me.toolUsed && toolAlive(v, p.half)) {
-      if (me.tool === 'crane' && craneSeats(v, seat).length) out.push({ c: 'crane', who: any(craneSeats(v, seat)) });
+      const crew = craneSeats(v, seat).filter((i) => !weary(p, i));
+      if (me.tool === 'crane' && crew.length) out.push({ c: 'crane', who: any(crew) });
       if (me.tool === 'dive' && canDive(v, seat)) out.push({ c: 'dive' });
       if (me.tool === 'harpoon' && harpoonCells(v, seat).length) out.push({ c: 'harpoon', at: any(harpoonCells(v, seat)) });
     }

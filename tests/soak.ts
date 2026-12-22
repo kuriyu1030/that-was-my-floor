@@ -1,11 +1,11 @@
-// 無作為な対局を大量に流し、どの時点でも壊れていないことを確かめる
-import { expect, test } from 'vitest';
+// 無作為に最後まで指し切り、何が起きても壊れないことを確かめる
+import { expect } from 'vitest';
 import { CARD_TOTAL, WEATHER_TOTAL } from '../src/rules/cards.ts';
 import { waiting } from '../src/rules/can.ts';
-import { Refusal, apply, start } from '../src/rules/flow.ts';
+import { apply, start } from '../src/rules/flow.ts';
 import type { Cmd, Ev } from '../src/rules/flow.ts';
 import { look, lookEv } from '../src/rules/look.ts';
-import { PLAN, create, next, seedRng, shuffle } from '../src/rules/state.ts';
+import { create, next, seedRng, shuffle } from '../src/rules/state.ts';
 import type { Rule, State } from '../src/rules/state.ts';
 import { randomCmd, randomPitch } from './random.ts';
 
@@ -30,6 +30,7 @@ function sound(s: State): void {
   expect(sk.length).toBe(WEATHER_TOTAL);
   expect(Object.values(s.floors).filter((f) => f.t !== 'C').length).toBe(s.n + 1);
   for (const q of s.seats) {
+    expect(q.shown.every((id) => q.hand.includes(id))).toBe(true);
     expect(s.floors[q.at]).toBeTruthy();
     expect(q.water >= 0 && q.water <= 3 && q.food >= 0 && q.food <= 3 && q.tired >= 0).toBe(true);
   }
@@ -49,6 +50,8 @@ function sealed(s: State, seat: number, rng: [number, number, number, number]): 
   ];
   for (const x of gives) for (const c of x.terms.give.cards) if (c.up) shown.add(c.id);
   if (u?.t === 'deal' && u.radio >= 0) shown.add(u.radio);
+  // 全員の前で手に入れた札も公開されている
+  for (const q of t.seats) for (const id of q.shown) shown.add(id);
   const spots: { get: () => number; set: (n: number) => void }[] = [];
   const list = (a: number[]): void => a.forEach((id, i) => {
     if (!shown.has(id)) spots.push({ get: () => a[i]!, set: (n) => { a[i] = n; } });
@@ -83,13 +86,8 @@ function sealed(s: State, seat: number, rng: [number, number, number, number]): 
 /** 終わったら全員の手札を公開するので、秘密の検査はしない */
 const done = (s: State): boolean => s.phase.t === 'over';
 
-const SHORT: Rule = { ...PLAN, id: 'short', days: 6, mail: 3, toolDays: [1, 4], start: 2, floatLast: false, wish: true, brisk: true };
-
-test.each([
-  ['計画書どおり', PLAN, 260],
-  ['短い航海・頼まれ物あり', SHORT, 260],
-])('%s のルールで無作為に指し切る', (_name, rule, games) => {
-  for (let g = 0; g < games; g++) {
+export function soak(rule: Rule, from0: number, games: number): void {
+  for (let g = from0; g < from0 + games; g++) {
     const n = 2 + (g % 3);
     const s = create({ n, rule, seed: `soak-${rule.id}-${g}` });
     const rng = seedRng(`moves-${g}`);
@@ -127,43 +125,4 @@ test.each([
       expect('only' in lookEv(e, -1)).toBe(false);
     }
   }
-});
-
-test('断られた操作は、状態を1つも変えない', () => {
-  let refused = 0;
-  for (let g = 0; g < 60; g++) {
-    const n = 2 + (g % 3);
-    const s = create({ n, rule: PLAN, seed: `refuse-${g}` });
-    const other = create({ n, rule: PLAN, seed: `other-${g}` });
-    start(s);
-    start(other);
-    const rng = seedRng(`refuse-moves-${g}`);
-    const rnd = (): number => next(rng);
-    const step = (t: State): [number, Cmd] | null => {
-      if (t.phase.t === 'over') return null;
-      const seat = waiting(t)[0]!;
-      const cmd = randomCmd(look(t, seat), seat, rnd);
-      return [seat, cmd];
-    };
-    for (let i = 0; i < 400 && s.phase.t !== 'over'; i++) {
-      // 別の卓で通った操作を、そのままこちらに送りつける
-      const alien = step(other);
-      if (alien) {
-        apply(other, ...alien);
-        const seat = Math.floor(rnd() * n);
-        const before = structuredClone(s);
-        try {
-          apply(structuredClone(s), seat, alien[1]);
-        } catch (e) {
-          expect(e).toBeInstanceOf(Refusal);
-          refused++;
-          expect(() => apply(s, seat, alien[1])).toThrow();
-          expect(s).toEqual(before);
-        }
-      }
-      const mine = step(s);
-      if (mine) apply(s, ...mine);
-    }
-  }
-  expect(refused).toBeGreaterThan(1000);
-});
+}

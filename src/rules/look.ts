@@ -25,7 +25,9 @@ export function look(s: State, seat: number): State {
       const mine = i === seat || over;
       return {
         ...p,
-        hand: mine ? [...p.hand] : p.hand.map((id) => (id === radio ? id : -1)),
+        // 見えている札を先に並べる。並び順から中身を推測できないようにするため
+        hand: mine ? [...p.hand] : known(p.hand, p.shown, radio),
+        shown: [...p.shown],
         // 使った道具は公開。未使用なら、選んだことだけが分かる
         tool: mine || p.toolUsed ? p.tool : null,
         wish: mine ? p.wish : null,
@@ -38,6 +40,11 @@ export function look(s: State, seat: number): State {
     skyPile: [...s.skyPile],
     phase: lookPhase(s.phase, seat),
   };
+}
+
+function known(hand: number[], shown: number[], radio: number): number[] {
+  const open = hand.filter((id) => shown.includes(id) || id === radio).sort((a, b) => a - b);
+  return [...open, ...Array<number>(hand.length - open.length).fill(-1)];
 }
 
 function lookPhase(p: Phase, seat: number): Phase {
@@ -53,6 +60,7 @@ function lookPhase(p: Phase, seat: number): Phase {
       const base = {
         ...p,
         dealt: [...p.dealt],
+        refused: [...p.refused],
         pitches: p.pitches.map((x) => ({ ...x, terms: lookTerms(x.terms, x.who === seat) })),
       };
       if (!u) return base;

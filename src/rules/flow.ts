@@ -11,7 +11,7 @@ import {
   seaBeside, snareSeats, stormCells, supply, takeable, toolAlive, walkable,
 } from './can.ts';
 import { amOrder, arrangeSkies, next, shuffle } from './state.ts';
-import type { Give, Result, State, Terms, Turn } from './state.ts';
+import type { Give, Result, Rule, Seat, State, Terms, Turn } from './state.ts';
 
 export type Cmd =
   | { c: 'tool'; tool: Tool }
@@ -25,7 +25,7 @@ export type Cmd =
   | { c: 'rest' }
   | { c: 'use'; card: number; at?: number; who?: number }
   | { c: 'lay'; card: number; at: number }
-  | { c: 'scrap'; card: number }
+  | { c: 'scrap'; card: number; at?: number[] }
   | { c: 'build'; at: number }
   | { c: 'crane'; who: number }
   | { c: 'reply'; ok: boolean }
@@ -63,7 +63,7 @@ type EvBody =
   | { e: 'rest'; seat: number }
   | { e: 'use'; seat: number; kind: Kind; at?: number; who?: number; hit?: Kind; up?: boolean; got?: Kind | null }
   | { e: 'lay'; seat: number; at: number; kind: Kind }
-  | { e: 'scrap'; seat: number; stuff: Kind; got: Kind }
+  | { e: 'scrap'; seat: number; stuff: Kind; got: Kind | null }
   | { e: 'build'; seat: number; at: number; kind: Kind }
   | { e: 'craneAsk'; seat: number; who: number }
   | { e: 'craneNo'; seat: number; who: number }
@@ -202,9 +202,19 @@ function draw(s: State, ev: Ev[]): number {
   return s.deck.shift()!;
 }
 
-const has = (hand: number[], id: number): boolean => hand.includes(id);
+const has = (hand: readonly number[], id: number): boolean => hand.includes(id);
 function drop(hand: number[], id: number): void {
   hand.splice(hand.indexOf(id), 1);
+}
+/** 手札から抜く。hidden なら、何が抜けたか周りに分からないので、見えていた印も全部消す */
+function lose(p: Seat, id: number, hidden = false): void {
+  drop(p.hand, id);
+  p.shown = hidden ? [] : p.shown.filter((x) => x !== id);
+}
+/** 手札に加える。open なら、全員が見ている前で手に入れた */
+function take(p: Seat, id: number, open: boolean): void {
+  p.hand.push(id);
+  if (open) p.shown.push(id);
 }
 
 // ---------------------------------------------------------------- 床の増減
@@ -312,7 +322,7 @@ function skyAnswers(s: State, ev: Ev[]): void {
     if (w === 'trader') {
       if (a === null) continue;
       // 出す札を脇に置いてから引き、最後に捨てる。自分の札を引き直すことはない
-      drop(s.seats[i]!.hand, a);
+      lose(s.seats[i]!, a);
       const got = draw(s, ev);
       s.pile.push(a);
       if (got >= 0) s.seats[i]!.hand.push(got);
@@ -386,11 +396,12 @@ function overflow(s: State, ev: Ev[], go: 'noon' | 'meal' | 'turn', order: numbe
 function trim(s: State, ev: Ev[], seat: number, cards: number[]): Ev[] {
   const p = s.phase;
   if (p.t !== 'trim' || !p.need.includes(seat)) return no('いまは整理できません');
-  const hand = s.seats[seat]!.hand;
+  const me = s.seats[seat]!;
+  const hand = me.hand;
   if (cards.length !== hand.length - HAND_MAX) return no(`${hand.length - HAND_MAX}枚選んでください`);
   if (new Set(cards).size !== cards.length || cards.some((c) => !has(hand, c))) return no('その札を持っていません');
   for (const c of cards) {
-    drop(hand, c);
+    lose(me, c);
     s.pile.push(c);
   }
   ev.push({ e: 'trim', seat, kinds: cards.map((c) => KIND_OF[c]!) });
@@ -416,7 +427,7 @@ function beginTurn(s: State, ev: Ev[], half: 0 | 1, i: number): void {
     s.pile.push(me.snare);
     me.snare = -1;
   }
-  s.phase = { t: 'turn', half, i, seat, step: 0, from: me.at, net, dealt: [], sub: null, pitches: [] };
+  s.phase = { t: 'turn', half, i, seat, step: 0, from: me.at, net, dealt: [], sub: null, pitches: [], refused: [] };
   ev.push({ e: 'turn', seat, half, net });
 }
 
@@ -462,7 +473,7 @@ function inTurn(s: State, ev: Ev[], seat: number, cmd: Cmd): Ev[] {
     if (u?.t !== 'mail') return no('いまは預けられません');
     if (cmd.card !== null) {
       if (!has(me.hand, cmd.card)) return no('その札を持っていません');
-      drop(me.hand, cmd.card);
+      lose(me, cmd.card);
       me.mail = cmd.card;
     }
     ev.push({ e: 'mail', seat, kind: cmd.card === null ? null : KIND_OF[cmd.card]! });
@@ -492,7 +503,7 @@ function inTurn(s: State, ev: Ev[], seat: number, cmd: Cmd): Ev[] {
       const f = s.floors[cmd.at]!;
       const kind = KIND_OF[f.n]!;
       ev.push({ e: 'take', seat, at: cmd.at, up: f.up, kind: f.up ? kind : null, only: { [seat]: { kind } } });
-      me.hand.push(lift(s, ev, cmd.at));
+      take(me, lift(s, ev, cmd.at), f.up);
       step(t, 2);
       return ev;
     }
@@ -513,7 +524,7 @@ function inTurn(s: State, ev: Ev[], seat: number, cmd: Cmd): Ev[] {
     case 'gather': {
       if (t.step > 1) return no('この番の行動はもう終わりました');
       if (cmd.what !== 'water' && cmd.what !== 'food') return no('水か食料を選びます');
-      gain(s, ev, seat, cmd.what === 'water' ? 1 : 0, cmd.what === 'food' ? 1 : 0, 'gather');
+      gain(s, ev, seat, cmd.what === 'water' ? s.rule.gather : 0, cmd.what === 'food' ? s.rule.gather : 0, 'gather');
       step(t, 2);
       return ev;
     }
@@ -528,7 +539,7 @@ function inTurn(s: State, ev: Ev[], seat: number, cmd: Cmd): Ev[] {
       if (t.step > 2) return no('この番の手札はもう使いました');
       if (!has(me.hand, cmd.card)) return no('その札を持っていません');
       if (!seaBeside(s, me.at).includes(cmd.at)) return no('となりの海に置きます');
-      drop(me.hand, cmd.card);
+      lose(me, cmd.card);
       ev.push({ e: 'lay', seat, at: cmd.at, kind: KIND_OF[cmd.card]! });
       put(s, ev, cmd.at, cmd.card, true);
       step(t, 3);
@@ -537,9 +548,22 @@ function inTurn(s: State, ev: Ev[], seat: number, cmd: Cmd): Ev[] {
     case 'scrap': {
       if (t.step > 2) return no('この番の手札はもう使いました');
       if (!has(me.hand, cmd.card)) return no('その札を持っていません');
-      if (!seaBeside(s, me.at).length) return no('となりに海がありません');
+      const sea = seaBeside(s, me.at);
+      if (!sea.length) return no('となりに海がありません');
       if (!supply(s)) return no('山に札がありません');
-      drop(me.hand, cmd.card);
+      if (s.rule.scrap === 'boxes') {
+        if (!s.rule.floatLast && s.day === s.rule.days) return no('最終日は海が荒れて、箱を浮かべられません');
+        const to = cmd.at ?? [];
+        if (to.length < 1 || to.length > 2 || new Set(to).size !== to.length || to.some((c) => !sea.includes(c))) return no('となりの海を1か2か所選びます');
+        lose(me, cmd.card);
+        const cells = to.slice(0, supply(s));
+        ev.push({ e: 'scrap', seat, stuff: KIND_OF[cmd.card]!, got: null }, { e: 'float', seat, at: cells });
+        for (const c of cells) put(s, ev, c, draw(s, ev), false);
+        s.pile.push(cmd.card);
+        step(t, 3);
+        return ev;
+      }
+      lose(me, cmd.card);
       const got = draw(s, ev);
       ev.push({ e: 'scrap', seat, stuff: KIND_OF[cmd.card]!, got: KIND_OF[got]! });
       t.sub = { t: 'scrap', stuff: cmd.card, got };
@@ -555,6 +579,7 @@ function inTurn(s: State, ev: Ev[], seat: number, cmd: Cmd): Ev[] {
       } else if (!dealSeats(s, seat).includes(cmd.who)) {
         return no(t.dealt.includes(cmd.who) ? 'この人とは、次の行動のあとにまた取引できます' : '同じ島の人とだけ取引できます');
       }
+      if (weary(t, cmd.who)) return no('この番は、もう話を聞いてもらえません');
       const why = termsProblem(s, seat, cmd.who, cmd.terms, radio);
       if (why) return no(why);
       t.sub = { t: 'deal', who: cmd.who, radio, ver: 1, by: 0, terms: tidy(cmd.terms) };
@@ -597,7 +622,7 @@ function use(s: State, ev: Ev[], t: Turn, cmd: { card: number; at?: number; who?
   const k = KIND_OF[cmd.card]!;
   if (!canUse(k)) return no('この札は使えません。床として置くことはできます');
   const spend = (): void => {
-    drop(me.hand, cmd.card);
+    lose(me, cmd.card);
     s.pile.push(cmd.card);
   };
   switch (k) {
@@ -617,7 +642,7 @@ function use(s: State, ev: Ev[], t: Turn, cmd: { card: number; at?: number; who?
     }
     case 'A': {
       if (cmd.who === undefined || !snareSeats(s, seat).includes(cmd.who)) return no('3マス以内の、網のかかっていない人を狙います');
-      drop(me.hand, cmd.card);
+      lose(me, cmd.card);
       s.seats[cmd.who]!.snare = cmd.card;
       ev.push({ e: 'use', seat, kind: k, who: cmd.who, at: s.seats[cmd.who]!.at });
       break;
@@ -635,7 +660,7 @@ function use(s: State, ev: Ev[], t: Turn, cmd: { card: number; at?: number; who?
       const kind = KIND_OF[f.n]!;
       spend();
       ev.push({ e: 'use', seat, kind: k, at: cmd.at, up: f.up, got: f.up ? kind : null, only: { [seat]: { got: kind } } });
-      me.hand.push(lift(s, ev, cmd.at));
+      take(me, lift(s, ev, cmd.at), f.up);
       break;
     }
     case 'L': return no('無線機は、取引の相手を選んで使います');
@@ -644,6 +669,9 @@ function use(s: State, ev: Ev[], t: Turn, cmd: { card: number; at?: number; who?
   step(t, 3);
   return ev;
 }
+
+/** 同じ番に3回断られたら、その人にはもう頼めない */
+export const weary = (t: Turn, who: number): boolean => t.refused.filter((i) => i === who).length >= 3;
 
 // ---------------------------------------------------------------- 持ち出し道具
 
@@ -656,6 +684,7 @@ function tool(s: State, ev: Ev[], t: Turn, cmd: { c: Tool; who?: number; at?: nu
   if (cmd.c === 'crane') {
     if (supply(s) < 3) return no('引き揚げる荷がもうありません');
     if (cmd.who === undefined || !craneSeats(s, seat).includes(cmd.who)) return no('同じ島の人とだけ動かせます');
+    if (weary(t, cmd.who)) return no('この番は、もう話を聞いてもらえません');
     t.sub = { t: 'craneAsk', who: cmd.who };
     ev.push({ e: 'craneAsk', seat, who: cmd.who });
     return ev;
@@ -674,7 +703,7 @@ function tool(s: State, ev: Ev[], t: Turn, cmd: { c: Tool; who?: number; at?: nu
   const kind = KIND_OF[f.n]!;
   me.toolUsed = true;
   ev.push({ e: 'harpoon', seat, at: cmd.at, up: f.up, kind: f.up ? kind : null, only: { [seat]: { kind } } });
-  me.hand.push(lift(s, ev, cmd.at));
+  take(me, lift(s, ev, cmd.at), f.up);
   step(t, 3);
   return ev;
 }
@@ -684,6 +713,7 @@ function craneReply(s: State, ev: Ev[], t: Turn, ok: boolean): Ev[] {
   if (u?.t !== 'craneAsk') return no('いまは返事できません');
   if (!ok) {
     t.sub = null;
+    t.refused.push(u.who);
     ev.push({ e: 'craneNo', seat: t.seat, who: u.who });
     return ev;
   }
@@ -700,7 +730,7 @@ function pick(s: State, ev: Ev[], t: Turn, seat: number, card: number): Ev[] {
     if (seat !== (u.mine ? t.seat : u.who)) return no('相手が選んでいます');
     if (!u.cards.includes(card)) return no('その札はありません');
     drop(u.cards, card);
-    s.seats[seat]!.hand.push(card);
+    take(s.seats[seat]!, card, true);
     ev.push({ e: 'cranePick', seat, kind: KIND_OF[card]! });
     if (u.mine) u.mine = false;
     else {
@@ -799,6 +829,7 @@ function haggle(s: State, ev: Ev[], t: Turn, seat: number, cmd: Extract<Cmd, { c
   if (seat !== t.seat && seat !== u.who) return no('この取引には加われません');
   if (cmd.c === 'leave') {
     t.sub = null;
+    if (seat === u.who) t.refused.push(seat);
     ev.push({ e: 'dealShut', seat: t.seat, who: u.who, by: seat });
     return ev;
   }
@@ -838,13 +869,14 @@ function settle(s: State, ev: Ev[], t: Turn, giver: number, taker: number, x: Te
   p.food -= f;
   q.food += f;
   for (const c of x.give.cards) {
-    drop(p.hand, c.id);
-    q.hand.push(c.id);
+    lose(p, c.id, !c.up);
+    take(q, c.id, c.up);
   }
-  for (const id of cards) {
-    drop(q.hand, id);
-    p.hand.push(id);
-  }
+  cards.forEach((id, i) => {
+    const open = x.want.cards[i] !== '?';
+    lose(q, id, !open);
+    take(p, id, open);
+  });
   // 伏せた札と「どれでも」の札は、当人どうしだけが中身を知る
   const given = (all: boolean): Shown => ({
     cards: x.give.cards.map((c) => (c.up || all ? KIND_OF[c.id]! : null)), water: x.give.water, food: x.give.food,
@@ -863,8 +895,7 @@ function settle(s: State, ev: Ev[], t: Turn, giver: number, taker: number, x: Te
   });
   t.sub = null;
   if (radio >= 0) {
-    const me = s.seats[t.seat]!;
-    drop(me.hand, radio);
+    lose(s.seats[t.seat]!, radio);
     s.pile.push(radio);
     step(t, 3);
   } else t.dealt.push(who);
@@ -999,9 +1030,11 @@ export const stormCount = (n: number, die: number): number => (die <= 2 ? 1 : di
 
 function night(s: State, ev: Ev[]): void {
   const die = s.dice?.length ? s.dice.shift()! : 1 + Math.floor(next(s.rng) * 6);
-  const need = amOrder(s).slice(0, stormCount(s.n, die));
+  // 最後の夜は大嵐。出目によらず全員が失う
+  const gale = s.rule.gale && s.day === s.rule.days - 1;
+  const need = amOrder(s).slice(0, gale ? s.n : stormCount(s.n, die));
   s.phase = { t: 'night', die, need };
-  ev.push({ e: 'die', n: die, seats: [...need] });
+  ev.push({ e: 'die', n: gale ? 0 : die, seats: [...need] });
   storm(s, ev);
 }
 
@@ -1029,16 +1062,16 @@ function wreck(s: State, ev: Ev[], seat: number, c: number): void {
 
 // ---------------------------------------------------------------- 救助と勝敗
 
-export const worth = (k: Kind, wish: Kind | null): number => (k === 'G' || k === wish ? 3 : 1);
+export const worth = (r: Rule, k: Kind, wish: Kind | null): number => (k === 'G' || k === wish ? 3 : r.junk);
 
 export function tally(s: State, seat: number): Result['lines'][number] {
   const p = s.seats[seat]!;
   const pts = (id: number): number => {
     const k = kindOf(id);
-    return k ? worth(k, p.wish) : 0;
+    return k ? worth(s.rule, k, p.wish) : 0;
   };
   const hand = p.hand.reduce((a, id) => a + pts(id), 0);
-  const mail = p.mail >= 0 ? pts(p.mail) + 2 : 0;
+  const mail = p.mail < 0 ? 0 : s.rule.post === 'double' ? pts(p.mail) * 2 : pts(p.mail) + 2;
   const tired = -2 * p.tired;
   return { seat, saved: p.booked === 'yes' && p.tired <= 1, hand, mail, tired, total: hand + mail + tired };
 }
@@ -1049,7 +1082,13 @@ function finish(s: State, ev: Ev[]): void {
   const top = Math.max(...saved.map((l) => l.total));
   const best = saved.filter((l) => l.total === top);
   const least = Math.min(...best.map((l) => s.seats[l.seat]!.tired));
-  const winners = best.filter((l) => s.seats[l.seat]!.tired === least).map((l) => l.seat);
+  let front = best.filter((l) => s.seats[l.seat]!.tired === least);
+  if (s.rule.tieBreak && front.length > 1) {
+    const left = (l: { seat: number }): number => s.seats[l.seat]!.water + s.seats[l.seat]!.food;
+    const most = Math.max(...front.map(left));
+    front = front.filter((l) => left(l) === most);
+  }
+  const winners = front.map((l) => l.seat);
   const result: Result = { lines, winners };
   s.phase = { t: 'over', result };
   ev.push({ e: 'over', result });
