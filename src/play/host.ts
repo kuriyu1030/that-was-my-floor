@@ -38,7 +38,13 @@ export const saved = (): Saved | null => {
     return null;
   }
 };
-export const forget = (): void => localStorage.removeItem(KEY);
+const keep = (x: Saved | null): void => {
+  try {
+    if (x) localStorage.setItem(KEY, JSON.stringify(x));
+    else localStorage.removeItem(KEY);
+  } catch { /* 残せない環境でも、そのまま遊べる */ }
+};
+export const forget = (): void => keep(null);
 
 export class Solo implements Host {
   readonly me: number;
@@ -69,8 +75,7 @@ export class Solo implements Host {
   }
   private push(evs: Ev[]): void {
     if (this.keepSave) {
-      if (this.s.phase.t === 'over') forget();
-      else localStorage.setItem(KEY, JSON.stringify({ s: this.s, players: this.players, me: this.me, when: Date.now() } satisfies Saved));
+      keep(this.s.phase.t === 'over' ? null : { s: this.s, players: this.players, me: this.me, when: Date.now() });
     }
     this.onPush({ evs: evs.map((e) => lookEv(e, this.me)), view: look(this.s, this.me) });
   }

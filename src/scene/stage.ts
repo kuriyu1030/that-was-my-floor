@@ -111,15 +111,24 @@ export class Stage {
     this.resize();
     const loop = (now: number): void => {
       this.raf = requestAnimationFrame(loop);
-      const dt = Math.min(60, now - (this.last || now));
+      // 波のほかに動くものがない間は、描く回数を半分にして電池を持たせる。120Hzの画面でも60回まで
+      const rest = this.resting(now);
+      const gap = now - (this.last || now - 17);
+      if (gap < (rest ? 29 : 10)) return;
       this.last = now;
-      this.pace(dt);
-      this.tick(dt);
+      if (!rest) this.pace(gap);
+      this.tick(Math.min(60, gap));
     };
     this.raf = requestAnimationFrame(loop);
   }
   stop(): void {
     cancelAnimationFrame(this.raf);
+  }
+  private touched = 0;
+  private resting(now: number): boolean {
+    const { aim: a, cam: c } = this;
+    return !this.tw.active && !this.bits.length && this.rain < 0.05 && c.shake < 0.3 && now - this.touched > 500
+      && (Math.abs(a.x - c.x) + Math.abs(a.y - c.y)) * c.z < 0.4 && Math.abs(a.z - c.z) < 0.002;
   }
 
   private setup(): void {
@@ -269,11 +278,13 @@ export class Stage {
   }
   pan(dx: number, dy: number): void {
     this.free = true;
+    this.touched = performance.now();
     this.aim = { x: this.cam.x - dx / this.cam.z, y: this.cam.y - dy / this.cam.z, z: this.cam.z };
     Object.assign(this.cam, this.aim);
   }
   zoom(k: number, px: number, py: number): void {
     this.free = true;
+    this.touched = performance.now();
     const [ax, ay] = this.world(px, py);
     const z = Math.min(1.9, Math.max(0.26, this.cam.z * k));
     this.cam.z = z;

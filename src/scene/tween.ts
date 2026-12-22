@@ -17,6 +17,9 @@ export class Tweens {
   /** true の間は、動きを省いてすぐ終わらせる */
   rush = false;
 
+  get active(): boolean {
+    return this.runs.length > 0;
+  }
   go(ms: number, f: (v: number) => void, ease: Ease = out): Promise<void> {
     if (this.rush || ms <= 0) {
       f(1);

@@ -7,9 +7,11 @@
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #2b8a88; color: var(--sumi); overscroll-behavior: none; }
-body { font: 15px/1.55 Katsuji, 'Hiragino Kaku Gothic ProN', 'Yu Gothic', sans-serif; font-feature-settings: 'palt'; -webkit-text-size-adjust: 100%; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+body { font: 15px/1.55 Katsuji, 'Hiragino Kaku Gothic ProN', 'Yu Gothic', sans-serif; font-feature-settings: 'palt'; -webkit-text-size-adjust: 100%; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #sea { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-#app { position: fixed; inset: 0; pointer-events: none; }
+/* つまむ操作は盤だけに効かせる。画面ごと拡大されると、戻し方が分からなくなる */
+#app { position: fixed; inset: 0; pointer-events: none; touch-action: none; }
+img { -webkit-user-drag: none; }
 #app > * { pointer-events: none; }
 button, input { font: inherit; color: inherit; }
 button { appearance: none; background: none; border: 0; padding: 0; cursor: pointer; pointer-events: auto; touch-action: manipulation; }
@@ -57,7 +59,7 @@ p, dd, li, .toast { word-break: auto-phrase; text-wrap: pretty; }
 .sheet { position: relative; display: flex; flex-direction: column; width: min(100%, 430px); max-height: 100%; padding: 20px 18px 16px; border: 0 solid transparent; border-image: url(/art/f-paper.webp) 72 / 24px / 3px; background: var(--paper) url(/art/grain.webp) 0 0 / 192px; border-radius: 4px; animation: sheet .24s cubic-bezier(.2, 1.35, .4, 1); }
 .sheet.wide { width: min(100%, 720px); }
 .sheet > h2 { font-family: Kanban; font-size: 25px; line-height: 1.2; padding: 0 40px 8px 2px; }
-.sheet .in { overflow: auto; overscroll-behavior: contain; min-height: 0; -webkit-overflow-scrolling: touch; padding: 2px; }
+.sheet .in { touch-action: pan-y; overflow: auto; overscroll-behavior: contain; min-height: 0; -webkit-overflow-scrolling: touch; padding: 2px; }
 .sheet .foot { padding-top: 12px; display: flex; gap: 8px; }
 .sheet .foot .btn { flex: 1; min-height: 54px; }
 .x { position: absolute; right: 12px; top: 10px; width: 44px; height: 44px; display: grid; place-items: center; z-index: 1; }

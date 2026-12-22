@@ -7,6 +7,9 @@ import { enroll } from './ui/install.tsx';
 // LINEの中の画面では置き場所も記録も別になるので、いつものブラウザで開き直す
 if (/ Line\//.test(navigator.userAgent) && !location.search.includes('openExternalBrowser')) location.replace(`${location.pathname}?openExternalBrowser=1`);
 
+// iPhone では、文字を打ち終えたあとに画面がずれたまま残ることがある
+addEventListener('focusout', () => setTimeout(() => scrollTo(0, 0), 60));
+
 const root = document.getElementById('app')!;
 const stage = new Stage(document.getElementById('sea') as HTMLCanvasElement);
 try {
