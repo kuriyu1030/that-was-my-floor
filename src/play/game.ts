@@ -14,10 +14,12 @@ import { SOS, around, island, linked } from '../rules/grid.ts';
 import type { State, Terms, Turn } from '../rules/state.ts';
 import type { Stage } from '../scene/stage.ts';
 import type { Host, Push } from './host.ts';
+import { AFTER, EACH, LEAD, OTHERS, PACE, bundles, read } from './pace.ts';
 import { show } from './show.ts';
 import { blank, count } from './tally.ts';
 import type { Stat } from './tally.ts';
-import { KIND, SAY, tell } from './words.ts';
+import { KIND, SAY, gist, tell } from './words.ts';
+import type { Cast } from './words.ts';
 
 export type Mode =
   | { m: 'idle' }
@@ -37,12 +39,15 @@ export type Banner =
   | { t: 'day'; day: number }
   | { t: 'sky'; sky: Weather; seats: number[] }
   | { t: 'dusk' }
-  | { t: 'die'; n: number; seats: number[] }
-  | { t: 'ship' };
+  | { t: 'die'; n: number; seats: number[] };
 
-export interface Options { fast: boolean; askEnd: boolean }
+/** pace は、見せる速さ（0=ゆっくり、1=ふつう、2=はやい） */
+export interface Options { pace: 0 | 1 | 2; askEnd: boolean }
 /** 通し確認のときだけ速める */
 export const SPEED = import.meta.env.DEV ? Number(new URLSearchParams(location.search).get('fast') ?? 1) : 1;
+
+/** 盤のまん中に札を出す出来事 */
+const SCENE: ReadonlySet<Ev['e']> = new Set(['day', 'sky', 'dusk', 'die', 'over']);
 
 let made = 0;
 export class Game {
@@ -60,6 +65,14 @@ export class Game {
   bubbles = new Map<number, { text: string; loud: boolean; key: number }>();
   ban: Banner | null = null;
   toast: { text: string; icon?: string; key: number } | null = null;
+  /** 盤の下の実況。ほかの人が何をしたか */
+  cast: (Cast & { key: number }) | null = null;
+  /** これから動く所。先に枠で示して、目を向けてもらう */
+  focus: { cells: number[]; kind: Mark['kind']; key: number } | null = null;
+  /** まん中に札の出る出来事を見せている。その間は、下の実況を引っこめる */
+  scene = false;
+  /** 迎えの船の場面。手元も帯もしまって、画面いっぱいに見せる */
+  finale = false;
   /** 「それ、床なんだけど。」を言える間 */
   yuka: { until: number; by: number; cell: number } | null = null;
   stats: Stat[] = [];
@@ -78,6 +91,9 @@ export class Game {
   private seen: number | undefined;
   private listeners = new Set<() => void>();
   private key = 0;
+  /** いま出している文を、読み終わるころ */
+  private ripe = 0;
+  private lull = 0;
   private wasFloors: State['floors'] = {};
   private dead = false;
 
@@ -99,6 +115,7 @@ export class Game {
   }
   close(): void {
     this.dead = true;
+    clearTimeout(this.lull);
     this.host.close();
     this.stage.tw.finish();
   }
@@ -160,8 +177,8 @@ export class Game {
       const p = this.queue.shift()!;
       this.held = !!this.view && !this.flight && this.need(p.view) !== '' && this.need(p.view) === this.need(this.view);
       // 溜まりすぎたとき、画面が隠れているときは、動きを省いて追いつく
-      stage.tw.rush = document.hidden || this.queue.length > 5 || !this.view;
-      stage.tw.rate = SPEED * (this.opts.fast ? 1.75 : 1) * (this.queue.length > 1 ? 1.4 : 1);
+      stage.tw.rush = document.hidden || this.queue.length > 9 || !this.view;
+      stage.tw.rate = SPEED * PACE[this.opts.pace] * (this.queue.length > 4 ? 2 : this.queue.length > 1 ? 1.3 : 1);
       if (!this.view) {
         this.view = this.disp = structuredClone(p.view);
         stage.sync(p.view, this.host.players.map((x) => x.who));
@@ -176,20 +193,15 @@ export class Game {
       }
       this.tidy(p.view);
       this.bump();
-      for (let i = 0; i < p.evs.length; i++) {
-        const e = p.evs[i]!;
-        // 食事などは、みんな同時に
-        const same: Ev[] = [e];
-        if (e.e === 'meal' || e.e === 'gain' || e.e === 'heal' || e.e === 'work') while (p.evs[i + 1]?.e === e.e) same.push(p.evs[++i]!);
-        for (const x of same) this.write(x);
-        this.tune();
-        await Promise.all(same.map(async (x, n) => {
-          await stage.tw.wait(n * 110);
-          await show(this, x);
-        }));
+      // 食事などは、みんな同時に
+      for (const same of bundles(p.evs)) {
+        await this.play(same);
         if (this.dead) return;
         if (document.hidden) stage.tw.rush = true;
       }
+      // 最後の文も、読み終わってから手を渡す
+      if (!this.queue.length) await stage.tw.until(this.ripe);
+      if (this.dead) return;
       this.view = p.view;
       this.disp = structuredClone(p.view);
       this.seen = p.n;
@@ -199,7 +211,7 @@ export class Game {
       this.tune();
       stage.tw.rush = false;
     }
-    this.playing = false;
+    this.playing = this.scene = false;
     if (this.flight === 2) this.flight = 0;
     this.hour();
     this.room();
@@ -207,6 +219,84 @@ export class Game {
     if (this.dead) return;
     this.host.idle();
     this.auto();
+    // 相手が人で、考え込んでいるときは、実況を「だれの番か」に戻す
+    clearTimeout(this.lull);
+    this.lull = window.setTimeout(() => { if (!this.playing) { this.cast = null; this.bump(); } }, 4200);
+  }
+  /** 1つの出来事を見せる。文を出し、場所を示してから動かし、読み終わるまで待つ */
+  private async play(same: Ev[]): Promise<void> {
+    const { tw } = this.stage;
+    const e = same[0]!;
+    const mine = this.own('seat' in e && same.length === 1 ? e.seat : -1);
+    const cast = this.brief ? null : gist(same, (i) => this.name(i), this.disp.n);
+    // 午前の終わりの人が、続けて午後の初めに動くので、折り返したことを知らせる
+    const was = this.disp.phase;
+    if (cast && e.e === 'turn' && e.half && was.t === 'turn' && !was.half) cast.text = `午後になった。${cast.text}`;
+    // 前の文を読み終わるまで待つ。文の出ない出来事は、読んでいる間に見せてしまう
+    if (cast || SCENE.has(e.e)) await tw.until(this.ripe);
+    tw.haste = 1;
+    if (this.dead) return;
+    for (const x of same) this.write(x);
+    this.tune();
+    const from = tw.clock;
+    this.scene = SCENE.has(e.e);
+    if (cast || this.scene) this.cast = cast && { ...cast, key: ++this.key };
+    // 島が分かれた、つながったは、その元になった手の文に書き足す
+    const isle = this.told() ? this.isle(e) : null;
+    if (isle) {
+      const text = `${isle}。`;
+      this.cast = this.cast ? { ...this.cast, text: this.cast.text + text } : { seats: [], text, key: ++this.key };
+      this.ripe = Math.max(this.ripe, from) + text.length * EACH;
+    }
+    tw.pace = mine ? 1 : OTHERS;
+    if (!mine) {
+      const cells = this.spot(e);
+      if (cells.length && !tw.rush) this.focus = { cells, kind: e.e === 'storm' ? 'wash' : e.e === 'float' || e.e === 'drift' || e.e === 'lay' ? 'sea' : e.e === 'peek' || e.e === 'work' ? 'aim' : e.e === 'use' && e.kind === 'B' ? 'go' : 'take', key: ++this.key };
+      this.bump();
+      if (cast) await tw.until(from + (LEAD[e.e] ?? 0));
+      if (this.dead) return;
+    }
+    await Promise.all(same.map(async (x, n) => {
+      await tw.wait(n * 110);
+      await show(this, x);
+    }));
+    tw.pace = 1;
+    if (this.focus) { this.focus = null; this.bump(); }
+    // 自分が選んでいる最中に届いた話などは、読み終わりを待たない
+    if (cast) this.ripe = mine || (this.held && !this.told()) ? tw.clock : e.e === 'turn' ? from + (cast.text.length > 8 ? 1500 : 900) : Math.max(from + read(cast.text), tw.clock + AFTER);
+  }
+  /** 席を外している間、CPUが自分の代わりに進めている */
+  private get covered(): boolean {
+    return this.host.players[this.host.me]?.on === false;
+  }
+  /** 自分で動かした手か。何をしたか分かっているので、待たせずに見せる */
+  own(seat: number): boolean {
+    return this.brief || (seat === this.host.me && !this.covered);
+  }
+  /** いまの出来事を、手元のふちの実況で伝えているか。自分の番と練習では、伝える所がほかの物でふさがっている */
+  told(): boolean {
+    const p = this.disp.phase;
+    return !this.brief && !this.host.lock && (this.covered || !(this.asked() || (p.t === 'turn' && p.seat === this.host.me)));
+  }
+  /** 自分のいる島が分かれた、つながった */
+  isle(e: Ev): string | null {
+    const me = this.host.me;
+    const at = this.disp.seats[me]?.at;
+    if (at === undefined) return null;
+    if (e.e === 'split') return e.parts.some((x) => x.length) && this.before(e.at).has(at) ? '島が分かれた' : null;
+    return e.e === 'join' && e.seats.includes(me) && e.seats.length > 1 ? '島がつながった' : null;
+  }
+  /** その出来事が起きるマス */
+  private spot(e: Ev): number[] {
+    if (e.e === 'float') return e.at;
+    if (e.e === 'use' && e.who !== undefined) return [this.disp.seats[e.who]!.at];
+    return 'at' in e && typeof e.at === 'number' && e.e !== 'split' && e.e !== 'join' ? [e.at] : [];
+  }
+  /** 待たずに次へ。盤の海や、実況の札を押したとき */
+  hurry(): void {
+    if (!this.playing) { this.host.hurry?.(); return; }
+    this.stage.tw.haste = 7;
+    this.ripe = 0;
   }
   /** 時刻に合った空にする（続きから始めたときなど） */
   private hour(): void {
@@ -229,7 +319,7 @@ export class Game {
     if (!this.why('deal') || !this.why('tool')) return;
     if (t.step === 2 && this.self.hand.length) return;
     const at = this.view;
-    void this.stage.tw.wait(500).then(() => {
+    void this.stage.tw.wait(1000).then(() => {
       if (this.view === at && !this.busy && this.mode.m === 'idle') void this.act({ c: 'end' });
     });
   }
@@ -246,7 +336,7 @@ export class Game {
       for (const c of ev.at) this.disp.floors[c] = { t: 'C', n: -1, up: false, seen: 0 };
     } else if (ev.e === 'lay') this.disp.floors[ev.at] = { t: 'C', n: KIND_OF.indexOf(ev.kind), up: true, seen: 0 };
     else if (ev.e === 'drift') this.disp.floors[ev.at] = { t: 'C', n: -1, up: false, seen: 0 };
-    const text = tell(ev, (i) => this.name(i), this.host.me);
+    const text = tell(ev, (i) => this.name(i), this.disp.n);
     if (text) {
       this.log.push({ day: this.disp.day, text, ev: ev.e });
       if (this.log.length > 300) this.log.shift();
@@ -305,7 +395,8 @@ export class Game {
       const x = (this.log.length * 7 + seat * 3 + by) % 10;
       if (!near && x > 2) return;
       window.setTimeout(() => this.chat(seat, 'robbed'), 500);
-      if (x % 5 < 2) window.setTimeout(() => this.chat(by, 'took'), 1500);
+      // 取った側の返しは、取られた側のせりふを引っこめてから
+      if (x % 5 < 2) window.setTimeout(() => { this.bubbles.delete(seat); this.chat(by, 'took'); }, 2300);
     }
   }
   sayYuka(): void {
@@ -326,6 +417,13 @@ export class Game {
       }
     }, 2300);
   }
+  /** 実況の札に、文を出す。急がせるのは、文が替わるまで */
+  caption(text: string, seats: number[] = []): void {
+    if (this.brief) return;
+    this.stage.tw.haste = 1;
+    this.cast = { text, seats, key: ++this.key };
+    this.bump();
+  }
   banner(b: Banner | null): void {
     if (this.stage.tw.rush && b) return;
     this.ban = b;
@@ -342,6 +440,8 @@ export class Game {
     if (this.mode.m !== 'deal') this.mode = { m: 'idle' };
     this.stage.extra = [];
     this.flight = 1;
+    // ほかの人の知らせを見せている途中なら、切り上げる
+    if (this.playing) this.hurry();
     this.bump();
     try {
       await this.host.send(cmd, this.seen);
@@ -444,6 +544,8 @@ export class Game {
     const m = this.mode;
     const hit = this.targets().find((x) => x.cell === cell);
     const v = this.view;
+    // ほかの人が動いている間に海を押したら、待たずに次へ。まん中に札が出ている間は、どこを押しても
+    if (!hit && !this.asked() && (this.ban || this.finale || !this.disp.floors[cell])) { this.hurry(); return; }
     if (!hit) {
       if (m.m === 'idle' || m.m === 'take') this.inspect(cell);
       else snd('no');

@@ -34,8 +34,10 @@ function decider(g: Game): string {
   const level = lines.filter((l) => l.saved && l.total === top.total);
   if (level.length === winners.length) return '';
   const who = winners.map((i) => g.name(i)).join('と');
+  const left = (l: { seat: number }): number => g.view.seats[l.seat]!.water + g.view.seats[l.seat]!.food;
   const fresh = level.filter((l) => l.tired === top.tired);
-  const why = fresh.length === level.length ? '水と食料が多く残った' : fresh.length > winners.length ? '疲れが少なく、水と食料も多い' : '疲れの少ない';
+  const full = fresh.filter((l) => left(l) === left(top));
+  const why = full.length > winners.length ? 'SOSの近くにいて、先に船に乗った' : fresh.length === level.length ? '水と食料が多く残った' : fresh.length > winners.length ? '疲れが少なく、水と食料も多い' : '疲れの少ない';
   return `点は同じ。${why}${who}の勝ち。`;
 }
 
@@ -52,6 +54,16 @@ export function ResultSheet({ g, foot }: { g: Game; foot: ComponentChildren }) {
     <Paper title={head} wide class="result" foot={foot}>
       {drill && <p class="after">これで、だいたい全部です。あとは、道具と取引と、恨みを買う間合いだけ。細かいことは「遊び方」に載っています。</p>}
       {decider(g) && <p class="after">{decider(g)}</p>}
+      <ol class="tops">
+        {order.map((l) => (
+          <li key={l.seat} class={`${l.saved ? '' : 'lost'} ${winners.includes(l.seat) ? 'win' : ''}`}>
+            <Head who={g.host.players[l.seat]!.who} face={winners.includes(l.seat) ? 1 : l.saved ? 0 : 3} size={44} />
+            <b><Flag i={l.seat} /><span>{g.host.players[l.seat]!.name}</span>{winners.includes(l.seat) && <Icon n="crown" size={20} class="crown" />}</b>
+            {l.seat === me && <small>あなた</small>}
+            <strong>{l.saved ? <>{l.total}<small>点</small></> : <small class="no">乗れず</small>}</strong>
+          </li>
+        ))}
+      </ol>
       <ol class="ranks">
         {order.map((l) => {
           const s = g.view.seats[l.seat]!;

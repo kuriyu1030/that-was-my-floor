@@ -1,5 +1,5 @@
 // 取引の紙。出すものと、ほしいものを並べて決める。
-import { useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { KINDS, KIND_OF } from '../rules/cards.ts';
 import type { Kind } from '../rules/cards.ts';
 import { choose, termsProblem } from '../rules/flow.ts';
@@ -19,6 +19,9 @@ function Stock({ icon, name, n, max, set }: { icon: string; name: string; n: num
   );
 }
 
+/** いま持っている水と食料。渡しすぎないように、そばに出しておく */
+const Hold = ({ n }: { n: { water: number; food: number } }) => <small class="hold" aria-label={`いま水${n.water}、食料${n.food}`}><Icon n="water" size={14} class="water" />{n.water}<Icon n="food" size={14} class="food" />{n.food}</small>;
+
 /** 条件を作る。open=自分の番の提案、pitch=持ちかけ、reply=返す条件 */
 export function DealMaker({ g }: { g: Game }) {
   const m = g.mode;
@@ -37,6 +40,9 @@ function Maker({ g, who, radio, how, from }: { g: Game; who: number; radio: numb
   });
   const [want, setWant] = useState<Want>(() => (from ? { cards: from.give.cards.map((c) => (c.id >= 0 ? KIND_OF[c.id]! : '?')), water: from.give.water, food: from.give.food } : { cards: [], water: 0, food: 0 }));
   const [book, setBook] = useState(false);
+  const list = useRef<HTMLDivElement>(null);
+  // 札の一覧は紙の下のほうに開くので、見える所まで送る
+  useLayoutEffect(() => { if (book) list.current?.scrollIntoView({ block: 'nearest' }); }, [book]);
   const terms: Terms = { give, want };
   const why = termsProblem(v, g.host.me, who, terms, radio);
   const empty = !give.cards.length && !give.water && !give.food && !want.cards.length && !want.water && !want.food;
@@ -59,9 +65,9 @@ function Maker({ g, who, radio, how, from }: { g: Game; who: number; radio: numb
   };
   return (
     <Paper title={how === 'reply' ? '条件を変えて返す' : how === 'pitch' ? '話を持ちかける' : radio >= 0 ? '無線で取引' : '取引'} wide class="deal" onClose={() => g.cancel()}
-      foot={<Btn tone="shu" icon="deal" off={empty ? '何も選んでいません' : why} onClick={() => (empty || why ? g.note(empty ? '出すものか、ほしいものを選んでください' : why!) : send())}>{how === 'reply' ? 'この条件で返す' : 'この条件で聞いてみる'}</Btn>}>
+      foot={<Btn tone="shu" icon="deal" off={empty ? '何も選んでいません' : why} onClick={() => (empty || why ? g.note(empty ? '渡すものか、もらうものを選んでください' : why!) : send())}>{how === 'reply' ? 'この条件で返す' : 'この条件で聞いてみる'}</Btn>}>
       <div class="side">
-        <h3>出すもの</h3>
+        <h3>渡すもの<Hold n={me} /></h3>
         <div class="row cards">
           {me.hand.filter((id) => id !== radio).map((id) => {
             const c = give.cards.find((x) => x.id === id);
@@ -76,14 +82,14 @@ function Maker({ g, who, radio, how, from }: { g: Game; who: number; radio: numb
         </div>
       </div>
       <div class="side">
-        <h3><Head who={g.host.players[who]!.who} size={30} /><Flag i={who} />{g.name(who)}からほしいもの</h3>
+        <h3><Head who={g.host.players[who]!.who} size={30} /><Flag i={who} />{g.name(who)}からもらうもの<Hold n={them} /></h3>
         <div class="row cards">
           {want.cards.map((k, i) => <Card key={i} k={k === '?' ? null : k} small tag={k === '?' ? '何でも1枚' : 'やめる'} label={`${k === '?' ? '何でも1枚' : KIND[k].name}をやめる`} onClick={() => setWant({ ...want, cards: want.cards.filter((_, j) => j !== i) })} />)}
           {want.cards.length < room && <button type="button" class="card small add" aria-label="ほしい札を選ぶ" onClick={() => setBook(!book)}><Icon n="plus" size={26} /><b>札</b></button>}
           {!room && <p class="dim">相手に手札はありません</p>}
         </div>
         {book && (
-          <div class="pickkind">
+          <div class="pickkind" ref={list}>
             <button type="button" onClick={() => addWant('?')}><span class="pic back" /><small>何でも</small></button>
             {KINDS.map((k) => <button type="button" key={k} class={known.includes(k) ? 'known' : ''} onClick={() => addWant(k)} aria-label={`${KIND[k].name}${known.includes(k) ? '。持っている' : ''}`}><Pic k={k} /><small>{KIND[k].name}</small></button>)}
           </div>
@@ -117,36 +123,36 @@ export function DealReply({ g, who, terms, ver, onLeave, pitch }: { g: Game; who
     setPick(next);
   };
   return (
-    <Paper title={`${g.name(who)}からの話`} class="deal reply" sudden>
-      <div class="offer">
-        <Head who={g.host.players[who]!.who} size={56} />
-        <div class="swap">
-          <div><p><small>くれるもの</small></p>
-          <div class="row cards">
-            {terms.give.cards.map((c, i) => { const k = c.id >= 0 ? KIND_OF[c.id]! : null; return <Card key={i} k={k} small wish={k !== null && k === me.wish} tag={k ? undefined : c.as ? `自称 ${KIND[c.as].name}` : '伏せた札'} />; })}
-            {terms.give.water > 0 && <span class="lot"><Icon n="water" size={30} class="water" />{terms.give.water}</span>}
-            {terms.give.food > 0 && <span class="lot"><Icon n="food" size={30} class="food" />{terms.give.food}</span>}
-            {!terms.give.cards.length && !terms.give.water && !terms.give.food && <p class="dim">何もくれない</p>}
-          </div></div>
-          <div><p><small>ほしいもの</small></p>
-          <div class="row cards">
-            {terms.want.cards.map((k, i) => <Card key={i} k={k === '?' ? null : k} small wish={k === me.wish} tag={k === '?' ? '何でも1枚' : undefined} />)}
-            {terms.want.water > 0 && <span class="lot"><Icon n="water" size={30} class="water" />{terms.want.water}</span>}
-            {terms.want.food > 0 && <span class="lot"><Icon n="food" size={30} class="food" />{terms.want.food}</span>}
-            {!terms.want.cards.length && !terms.want.water && !terms.want.food && <p class="dim">何もいらない</p>}
-          </div></div>
+    <Paper title={`${g.name(who)}からの話`} class="deal reply" sudden foot={
+      <>
+        <Btn tone="shu" icon="check" off={short ? '足りないものがあります' : why} onClick={() => (short || why ? g.note(short ? '求められたものを持っていません' : why!) : void g.act({ c: 'agree', who, ver, cards: pick ?? [] }))}>応じる</Btn>
+        <Btn class="mid" off={g.host.lock?.no} onClick={() => (g.host.lock ? g.note(g.host.lock.no) : g.set({ m: 'deal', who, radio, how: pitch ? 'open' : 'reply', from: terms }))}>条件を変える</Btn>
+        <Btn icon="close" class="short" off={g.host.lock?.no} onClick={() => (g.host.lock ? g.note(g.host.lock.no) : onLeave())}>断る</Btn>
+      </>
+    }>
+      <div class="side">
+        <h3><Head who={g.host.players[who]!.who} size={44} />もらうもの</h3>
+        <div class="row cards">
+          {terms.give.cards.map((c, i) => { const k = c.id >= 0 ? KIND_OF[c.id]! : null; return <Card key={i} k={k} small wish={k !== null && k === me.wish} tag={k ? undefined : c.as ? `自称 ${KIND[c.as].name}` : '伏せた札'} />; })}
+          {terms.give.water > 0 && <span class="lot"><Icon n="water" size={30} class="water" />{terms.give.water}</span>}
+          {terms.give.food > 0 && <span class="lot"><Icon n="food" size={30} class="food" />{terms.give.food}</span>}
+          {!terms.give.cards.length && !terms.give.water && !terms.give.food && <p class="dim">何もくれない</p>}
         </div>
       </div>
-      {loose.length > 0 && pick && (
-        <>
-          <p><small>渡す札を選ぶ。何でも{loose.length}枚</small></p>
-          <div class="row cards">{me.hand.filter((id) => id !== radio).map((id) => <Card key={id} k={KIND_OF[id]!} small wish={KIND_OF[id] === me.wish} on={pick.includes(id)} onClick={() => swap(id)} />)}</div>
-        </>
-      )}
-      <div class="acts">
-        <Btn tone="shu" icon="check" off={short ? '足りないものがあります' : why} onClick={() => (short || why ? g.note(short ? '求められたものを持っていません' : why!) : void g.act({ c: 'agree', who, ver, cards: pick ?? [] }))}>応じる</Btn>
-        <Btn icon="deal" off={g.host.lock?.no} onClick={() => (g.host.lock ? g.note(g.host.lock.no) : g.set({ m: 'deal', who, radio, how: pitch ? 'open' : 'reply', from: terms }))}>条件を変える</Btn>
-        <Btn icon="close" off={g.host.lock?.no} onClick={() => (g.host.lock ? g.note(g.host.lock.no) : onLeave())}>断る</Btn>
+      <div class="side">
+        <h3><Head who={g.host.players[g.host.me]!.who} size={44} />渡すもの<Hold n={me} /></h3>
+        <div class="row cards">
+          {terms.want.cards.map((k, i) => <Card key={i} k={k === '?' ? null : k} small wish={k === me.wish} tag={k === '?' ? '何でも1枚' : undefined} />)}
+          {terms.want.water > 0 && <span class="lot"><Icon n="water" size={30} class="water" />{terms.want.water}</span>}
+          {terms.want.food > 0 && <span class="lot"><Icon n="food" size={30} class="food" />{terms.want.food}</span>}
+          {!terms.want.cards.length && !terms.want.water && !terms.want.food && <p class="dim">何もいらない</p>}
+        </div>
+        {loose.length > 0 && pick && (
+          <>
+            <p><small>渡す札を選ぶ。何でも{loose.length}枚</small></p>
+            <div class="row cards">{me.hand.filter((id) => id !== radio).map((id) => <Card key={id} k={KIND_OF[id]!} small wish={KIND_OF[id] === me.wish} on={pick.includes(id)} onClick={() => swap(id)} />)}</div>
+          </>
+        )}
       </div>
     </Paper>
   );

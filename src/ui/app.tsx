@@ -34,7 +34,7 @@ const shuffle = <T,>(a: T[]): T[] => {
   return a;
 };
 const cpu = (who: number): Player => ({ name: FOLK[who]!.name, who, cpu: true, on: true });
-const options = () => ({ fast: prefs.fast, askEnd: prefs.askEnd });
+const options = () => ({ pace: prefs.pace, askEnd: prefs.askEnd });
 /** 招待のリンク /r/123456 から来たときの番号 */
 const invited = (): string => /^\/r\/(\d{6})\/?$/.exec(location.pathname)?.[1] ?? '';
 
@@ -61,7 +61,7 @@ export function App({ stage }: { stage: Stage }) {
     ambience('sea');
     const h = Solo.fresh(SIX, shuffle(FOLK.map((_, i) => i)).slice(0, 4).map(cpu), -1, undefined, false);
     h.pause = 900;
-    const g = new Game(stage, h, { fast: false, askEnd: true });
+    const g = new Game(stage, h, { pace: 1, askEnd: true });
     g.brief = true;
     demo.current = g;
     let t = 0;
@@ -148,6 +148,7 @@ export function App({ stage }: { stage: Stage }) {
       navigator.vibrate?.([40, 60, 40]);
       live.current?.note(`${n.players[from]?.name ?? 'だれか'}が、肩をつついた。`, 'bell');
     };
+    n.onLate = () => { snd('no'); live.current?.note('時間切れ。CPUが、1手だけ動かした。', 'clock'); };
     setSheet(null);
     tick(0);
   };

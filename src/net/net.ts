@@ -57,13 +57,15 @@ export class Net implements Host {
   old = false;
   /** 考える時間の終わり（この端末の時計で）。なければ 0 */
   until = 0;
-  /** 最後に進んだ時刻（この端末の時計で） */
+  /** 最後に進んで、それを見終わった時刻（この端末の時計で） */
   since = Date.now();
   onSay: (seat: number, line: number) => void = () => {};
   onChange: () => void = () => {};
   /** 部屋のようすが変わった */
   onRoom: () => void = () => {};
   onPoke: (from: number) => void = () => {};
+  /** 時間切れで、自分の席をCPUが1手動かした */
+  onLate: () => void = () => {};
   readonly code: string;
   private name: string;
   private who: number;
@@ -130,6 +132,7 @@ export class Net implements Host {
   /** 見終わったと伝える。ひと呼吸おくのは、CPUの返しが早すぎないように */
   idle(): void {
     clearTimeout(this.nod);
+    if (!this.free) this.since = Date.now();
     this.free = true;
     if (this.wait) return;
     this.nod = window.setTimeout(() => {
@@ -277,6 +280,7 @@ export class Net implements Host {
         this.free = false;
         // 見直しの知らせは、もう見終わったものとして返す
         if (m.whole) this.told = 0;
+        if (this.until && Date.now() > this.until + 2500 && m.id === undefined && !m.whole && m.evs.some((e) => 'seat' in e && e.seat === this.me)) this.onLate();
         this.since = Date.now();
         this.until = m.wait ? Date.now() + m.wait : 0;
         const p: Push = { evs: m.evs, view: m.view, n: m.n, ...(m.whole ? { whole: true } : {}), ...(m.tally ? { tally: m.tally } : {}) };

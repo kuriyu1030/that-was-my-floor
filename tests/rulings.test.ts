@@ -343,6 +343,15 @@ describe('食事と船', () => {
     u.do(0, { c: 'end' });
     expect(u.winners()).toEqual([]);
   });
+  test('決め手を使う決まりでは、点も疲労も水と食料も同じなら、SOSに近い人の勝ち', () => {
+    const t = last();
+    t.s.rule = { ...t.s.rule, tieBreak: true };
+    t.s.seats.forEach((p) => Object.assign(p, { water: 1, food: 0 }));
+    t.s.seats[1]!.booked = 'yes';
+    t.s.seats[1]!.at = spot('D4');
+    t.do(0, { c: 'end' });
+    expect(t.winners()).toEqual([1]);
+  });
 });
 
 describe('持ち出し道具', () => {

@@ -37,6 +37,8 @@ export interface Host {
   idle(): void;
   /** 話を組み立てている間、CPUに待ってもらう */
   hold?(on: boolean): void;
+  /** CPUの考える間を飛ばす */
+  hurry?(): void;
   close(): void;
 }
 
@@ -68,6 +70,7 @@ export class Solo implements Host {
   pause = 420;
   private s: State;
   private timer = 0;
+  private next: (() => void) | null = null;
   private shut = false;
   private keepSave: boolean;
   private tally: Stat[] | undefined;
@@ -122,11 +125,11 @@ export class Solo implements Host {
   }
   hold(on: boolean): void {
     this.wait = on;
-    if (on) clearTimeout(this.timer);
-    else if (this.free) this.idle();
+    if (on) { clearTimeout(this.timer); this.next = null; } else if (this.free) this.idle();
   }
   idle(): void {
     clearTimeout(this.timer);
+    this.next = null;
     this.free = true;
     if (this.shut || this.wait || this.s.phase.t === 'over') return;
     // 手番でないCPUからの持ちかけ。何度も話しかけられると落ち着かないので、番ごとに1回まで
@@ -145,9 +148,14 @@ export class Solo implements Host {
     const w = waiting(this.s).filter((i) => i !== this.me || this.players[i]!.cpu);
     if (!w.length) return;
     const seat = w[0]!;
-    this.timer = window.setTimeout(() => {
-      this.run(seat, decide(look(this.s, seat), seat, Math.random, FOLK[this.players[seat]!.who]!.nature));
-    }, this.pause * (0.7 + Math.random() * 0.6));
+    this.next = () => this.run(seat, decide(look(this.s, seat), seat, Math.random, FOLK[this.players[seat]!.who]!.nature));
+    this.timer = window.setTimeout(() => this.hurry(), this.pause * (0.7 + Math.random() * 0.6));
+  }
+  hurry(): void {
+    clearTimeout(this.timer);
+    const f = this.next;
+    this.next = null;
+    f?.();
   }
   private run(seat: number, cmd: Cmd): void {
     if (this.shut) return;

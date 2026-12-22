@@ -321,6 +321,16 @@ export const BITS: Record<string, (s: Sheet) => void> = {
 };
 export const BIT = 48;
 
+/** 番の人の頭の上に出す印 40×36。先が (20, 34) */
+export function now(s: Sheet): void {
+  const f = 'M5 5 C14 2.6 26 2.6 35 5 L36 15 L20 33 L4 15Z';
+  s.base(PAPER, (g) => { path(g, f); line(g, f, 6.5); }, { rough: 0.2 });
+  s.base(INK.shu, (g) => path(g, f), { rough: 0.2 });
+  s.ink(K, (g) => { fade(g, 0, 8, 0, 36, 0, 0.8); path(g, f); }, SHADE);
+  s.ink(K, (g) => line(g, f, 2.6));
+  s.base('#fbf4e2', (g) => line(g, 'M10 9.4 C16 8 24 8 30 9.4', 2.2));
+}
+
 /** 投げた網 140×140 */
 export function net(s: Sheet): void {
   const N = 12;
