@@ -1,4 +1,4 @@
-// 海。古い海図のように、島のまわりを何本もの水線がとりまく。
+// 海。古い海図のように、島のまわりを何本もの水線がとりまく。別の島との境には、濃い海の筋が通る。
 import { program } from './gl.ts';
 import type { GL, Prog } from './gl.ts';
 
@@ -6,16 +6,19 @@ const QUAD = `
 layout(location=0) in vec2 a_p; out vec2 v_n;
 void main(){ v_n=a_p; gl_Position=vec4(a_p,0.,1.); }`;
 
-/** 岸までの距離を小さな画像に描いておく */
+/** 岸までの距離を小さな画像に描いておく。赤はいちばん近い島まで、緑は次に近い島がどれだけ遠いか */
 const DF = `
 in vec2 v_n; out vec4 o;
-uniform vec4 u_rect; uniform int u_n; uniform vec4 u_c[64];
+uniform vec4 u_rect; uniform int u_n; uniform vec4 u_c[64]; uniform vec2 u_h[64];
 void main(){
-  vec2 w=u_rect.xy+(v_n*.5+.5)*u_rect.zw; float d=400.;
-  for(int i=0;i<u_n;i++){ vec4 c=u_c[i]; vec2 q=abs(w-c.xy)-vec2(49.,42.);
+  vec2 w=u_rect.xy+(v_n*.5+.5)*u_rect.zw; float d=400.,one=400.,two=400.,isle=0.;
+  for(int i=0;i<=u_n;i++){
+    // 箱は島の順に並んでいる。島が替わったら、そこまでを1つの岸として比べる
+    if(i==u_n||u_c[i].w!=isle){ two=min(two,max(one,d)); one=min(one,d); d=400.; if(i==u_n) break; isle=u_c[i].w; }
+    vec4 c=u_c[i]; vec2 q=abs(w-c.xy)-u_h[i];
     float b=length(max(q,0.))+min(max(q.x,q.y),0.)-3.+(1.-c.z)*70.;
-    float h=max(12.-abs(d-b),0.)/12.; d=min(d,b)-h*h*3.; }
-  o=vec4(clamp((d+24.)/280.,0.,1.),0.,0.,1.);
+    float h=max(10.-abs(d-b),0.)/10.; d=min(d,b)-h*h*2.; }
+  o=vec4(clamp((one+24.)/280.,0.,1.),clamp((two-one)/64.,0.,1.),0.,1.);
 }`;
 
 const NOISE = `
@@ -29,29 +32,32 @@ uniform vec4 u_view; // 中心x,y と 半分の幅・高さ（世界）
 uniform vec4 u_rect; uniform sampler2D u_df; uniform float u_t, u_px, u_rough;
 uniform vec3 u_deep, u_mid, u_lite, u_foam; uniform vec4 u_rip[8];
 ${NOISE}
-float df(vec2 w){ vec2 q=(w-u_rect.xy)/u_rect.zw; vec2 c=clamp(q,0.,1.);
-  return texture(u_df,c).r*280.-24.+length((q-c)*u_rect.zw); }
+vec2 df(vec2 w){ vec2 q=(w-u_rect.xy)/u_rect.zw; vec2 c=clamp(q,0.,1.); vec2 x=texture(u_df,c).rg;
+  return vec2(x.r*280.-24.+length((q-c)*u_rect.zw),x.g*64.); }
 float dots(vec2 w,float cell){ vec2 r=vec2(w.x+w.y,w.y-w.x)*.7071/cell*6.2832; return (cos(r.x)+cos(r.y))*.25+.5; }
 void main(){
   vec2 w=u_view.xy+vec2(v_n.x,-v_n.y)*u_view.zw; float t=u_t;
   vec2 wob=vec2(vn(w*.02+vec2(t*.10,3.)),vn(w*.02+vec2(9.,-t*.08)))-.5;
   float lap=sin(t*.9+w.x*.012)*2.2;
-  float d=df(w+wob*(9.+u_rough*14.))+lap;
+  vec2 far=df(w+wob*(9.+u_rough*14.)); float d=far.x+lap;
+  // 別の島との境。浅瀬も水線も、ここで切れる
+  float cut=smoothstep(20.,6.,far.y)*smoothstep(88.,44.,d);
   float swell=vn(vec2(w.x*.0042+t*.035,w.y*.0085-t*.02))*.62+vn(vec2(w.x*.011-t*.05,w.y*.02+t*.03))*.38;
   float s=dots(w,6.4), e=.09*clamp(u_px*1.6,.6,3.);
   float near=smoothstep(230.,20.,d);
-  float a=near*.95+swell*.72-.5;
+  float a=near*.95+swell*.72-.5-cut*.42;
   vec3 c=mix(u_deep,u_mid,smoothstep(-e,e,a-(s-.5)*.55));
-  float b=smoothstep(78.,2.,d)*1.05+(swell-.5)*.5-.38;
+  float b=smoothstep(78.,2.,d)*1.05+(swell-.5)*.5-.38-cut*1.2;
   c=mix(c,u_lite,smoothstep(-e,e,b-(s-.5)*.5)*.92);
   // 箱が落とす影
-  float sh=df(w-vec2(9.,13.)); c=mix(c,u_deep*.72,smoothstep(1.2,-1.2,sh-2.)*.62);
+  float sh=df(w-vec2(9.,13.)).x; c=mix(c,u_deep*.72,smoothstep(1.2,-1.2,sh-2.)*.62);
   // 水線
   float foam=0.;
   for(int i=0;i<5;i++){ float f=float(i); float r=7.+f*(12.5+f*2.7)+sin(t*.8-f*.9)*1.8;
     float wd=2.05-f*.27; float br=vn(w*.017+f*7.3+t*.03);
     float l=smoothstep(wd+u_px*1.1,wd-u_px*.4,abs(d-r))*smoothstep(.16+f*.075,.30+f*.075,br);
     foam=max(foam,l*(1.-f*.17)); }
+  foam*=1.-cut;
   // 沖の波がしら
   vec2 g=vec2(118.,64.); vec2 id=floor(w/g); 
   for(int k=0;k<2;k++){ vec2 cid=id+vec2(float(k),0.)-vec2(.0); float h=hash(cid+3.7); if(h<.44) continue;
@@ -106,7 +112,8 @@ export const HOURS: Record<Hour, Palette> = {
   storm: pal('#101d2a', '#1c3444', '#33566a', '#dfe8e4', '#8097b4'),
 };
 
-export interface Shore { x: number; y: number; p: number }
+/** 岸になる箱。w と h は半分の大きさ、isle は島の番号（番号の順に並べて渡す） */
+export interface Shore { x: number; y: number; w: number; h: number; p: number; isle: number }
 
 export class Sea {
   private gl: GL;
@@ -147,6 +154,8 @@ export class Sea {
   shore(list: Shore[]): void {
     const { gl, df } = this;
     const c = new Float32Array(256);
+    const half = new Float32Array(128);
+    const near = (v: number): number => Math.round(v * 4) / 4;
     let x0 = 1e9;
     let y0 = 1e9;
     let x1 = -1e9;
@@ -154,11 +163,12 @@ export class Sea {
     const n = Math.min(64, list.length);
     for (let i = 0; i < n; i++) {
       const s = list[i]!;
-      c.set([Math.round(s.x * 4) / 4, Math.round(s.y * 4) / 4, Math.round(s.p * 100) / 100, 0], i * 4);
+      c.set([near(s.x), near(s.y), Math.round(s.p * 100) / 100, s.isle], i * 4);
+      half.set([near(s.w), near(s.h)], i * 2);
       x0 = Math.min(x0, s.x); x1 = Math.max(x1, s.x);
       y0 = Math.min(y0, s.y); y1 = Math.max(y1, s.y);
     }
-    const stamp = c.subarray(0, n * 4).join();
+    const stamp = `${c.subarray(0, n * 4).join()}/${half.subarray(0, n * 2).join()}`;
     if (stamp === this.stamp) return;
     this.stamp = stamp;
     const m = 330;
@@ -170,6 +180,7 @@ export class Sea {
     gl.uniform4f(df.u('u_rect'), ...this.rect);
     gl.uniform1i(df.u('u_n'), n);
     gl.uniform4fv(df.u('u_c'), c);
+    gl.uniform2fv(df.u('u_h'), half);
     this.draw();
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }

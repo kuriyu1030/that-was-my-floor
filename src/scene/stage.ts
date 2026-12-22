@@ -2,7 +2,7 @@
 import { FOLK } from '../cpu/folk.ts';
 import { KIND_OF, KINDS, isPlant } from '../rules/cards.ts';
 import type { Kind } from '../rules/cards.ts';
-import { SOS, at as cellAt, cx, cy } from '../rules/grid.ts';
+import { SOS, around, at as cellAt, cx, cy } from '../rules/grid.ts';
 import type { Floor } from '../rules/grid.ts';
 import type { State } from '../rules/state.ts';
 import atlas from './board.json' with { type: 'json' };
@@ -15,6 +15,8 @@ import { Tweens, back, both, lin, out } from './tween.ts';
 /** マスの間隔 */
 export const GX = 103;
 export const GY = 89;
+/** 上下左右のとなりに床がない側を、内へ寄せる量。斜めの床とは、水を隔てて見えるように */
+const IN = 9;
 export const wx = (c: number): number => cx(c) * GX;
 export const wy = (c: number): number => cy(c) * GY;
 const FRAMES = atlas.at as unknown as Record<string, [number, number, number, number]>;
@@ -37,6 +39,8 @@ export interface Crate {
   rot: number; k: number; a: number;
   /** 海に接している度合い。水線の濃さになる */
   p: number;
+  /** 上・右・下・左の、となりに床がない度合い */
+  side: [number, number, number, number];
   sink: number;
   glow: number;
 }
@@ -216,7 +220,7 @@ export class Stage {
   crate(c: number, f: Floor): Crate {
     return {
       cell: c, t: f.t, n: f.n, kind: f.t === 'C' && f.up && f.n >= 0 ? KIND_OF[f.n]! : null,
-      x: wx(c), y: wy(c), z: 0, rot: 0, k: 1, a: 1, p: 1, sink: 0, glow: 0,
+      x: wx(c), y: wy(c), z: 0, rot: 0, k: 1, a: 1, p: 1, side: this.crates.get(c)?.side ?? around(c).map((o) => (this.crates.has(o) ? 0 : 1)) as Crate['side'], sink: 0, glow: 0,
     };
   }
 
@@ -497,20 +501,53 @@ export class Stage {
     this.put(x, y, w, w, w / 2, w / 2, 1, ky, rot, [u, v, u + 0.25, v + 1 / 3], 1, a, 1, 1, 1, lit);
   }
 
+  /** 床のない側は、すき間を空ける。となりが来たり、いなくなったりしたら、なめらかに寄せ直す */
+  private fitSides(e: number): void {
+    for (const c of this.crates.values()) {
+      around(c.cell).forEach((o, i) => {
+        const to = c.p > 0.5 && (this.crates.get(o)?.p ?? 0) > 0.5 ? 0 : 1;
+        const d = to - c.side[i]!;
+        c.side[i] = Math.abs(d) < 0.01 ? to : c.side[i]! + d * e;
+      });
+    }
+  }
+  /** 岸の形。上下左右でつながる箱を、1つの島として番号を振る */
+  private shores(): Shore[] {
+    const list = [...this.crates.values()].filter((c) => c.p > 0.01);
+    const isle = new Map<number, number>();
+    let n = 0;
+    for (const c of list) {
+      if (c.p <= 0.5 || isle.has(c.cell)) continue;
+      isle.set(c.cell, n);
+      for (const q = [c.cell]; q.length;) for (const o of around(q.pop()!)) if (!isle.has(o) && (this.crates.get(o)?.p ?? 0) > 0.5) { isle.set(o, n); q.push(o); }
+      n++;
+    }
+    // 沈みかけや浮きかけの箱は、となりの島に入れておく
+    for (const c of list) if (!isle.has(c.cell)) isle.set(c.cell, around(c.cell).map((o) => isle.get(o)).find((x) => x !== undefined) ?? n++);
+    return list.map((c) => {
+      const [up, right, down, left] = c.side;
+      return { x: c.x + IN * (left - right) / 2, y: c.y + 21 + IN * (up - down) / 2, w: 49 - IN * (left + right) / 2, h: 42 - IN * (up + down) / 2, p: c.p, isle: isle.get(c.cell)! };
+    }).sort((a, b) => a.isle - b.isle);
+  }
+
   private drawCrate(c: Crate): void {
-    const y = c.y - c.z + this.bob(c.x, c.y) * (c.z > 2 ? 0 : 1) + c.sink;
+    const [up, right, down, left] = c.side;
+    const x = c.x + IN * (left - right) / 2;
+    const y = c.y - c.z + this.bob(c.x, c.y) * (c.z > 2 ? 0 : 1) + c.sink + IN * (up - down) / 2;
+    const kx = c.k * (1 - IN * (left + right) / 110);
+    const ky = c.k * (1 - IN * (up + down) / 97);
     const wob = this.calm ? 0 : Math.sin(this.time * 0.9 + c.x * 0.01 + c.y * 0.013) * (0.004 + this.rough * 0.012);
     const rot = c.rot + wob;
     const key = c.cell;
     const g = c.glow;
     const tint: [number, number, number] = [1 + g * 0.22, 1 + g * 0.2, 1 + g * 0.1];
-    if (c.t === 'S') this.spr('sos', c.x, y, 55, 48.5, c.k, rot, c.a, c.k, tint);
-    else if (c.t === 'P') this.spr('port', c.x, y, 55, 48.5, c.k, rot, c.a, c.k, tint);
+    if (c.t === 'S') this.spr('sos', x, y, 55, 48.5, ky, rot, c.a, kx, tint);
+    else if (c.t === 'P') this.spr('port', x, y, 55, 48.5, ky, rot, c.a, kx, tint);
     else if (c.kind) {
       // 表面に絵が乗るのは施設だけ。ほかの札は、白木の床になる
-      this.spr(`bare${Math.floor(vary(key, 1) * 3)}`, c.x, y, 55, 48.5, c.k, rot, c.a, c.k, tint);
-      if (isPlant(c.kind)) this.label(c.kind, c.x, y, 88 * c.k, 0.875, rot + (vary(key, 2) - 0.5) * 0.075, c.a);
-    } else this.spr(`shut${Math.floor(vary(key, 3) * 4)}`, c.x, y, 55, 48.5, c.k, rot, c.a, c.k, tint);
+      this.spr(`bare${Math.floor(vary(key, 1) * 3)}`, x, y, 55, 48.5, ky, rot, c.a, kx, tint);
+      if (isPlant(c.kind)) this.label(c.kind, x, y, (88 - IN * Math.max(left + right, up + down) / 2) * c.k, 0.875, rot + (vary(key, 2) - 0.5) * 0.075, c.a);
+    } else this.spr(`shut${Math.floor(vary(key, 3) * 4)}`, x, y, 55, 48.5, ky, rot, c.a, kx, tint);
   }
 
   private drawDoll(d: Doll): void {
@@ -543,6 +580,7 @@ export class Stage {
     this.cam.y += (this.aim.y - this.cam.y) * e;
     this.cam.z += (this.aim.z - this.cam.z) * e;
     this.cam.shake *= Math.exp(-s * 6);
+    this.fitSides(1 - Math.exp(-s * 9));
     for (const r of this.rips) r.age += s;
     this.rips = this.rips.filter((r) => r.age < 1.5);
     for (let i = this.bits.length - 1; i >= 0; i--) {
@@ -572,8 +610,7 @@ export class Stage {
     const Y = cam.y + (this.h / 2 - my) / z + (sh > 0.1 ? rnd(-sh, sh) / z : 0);
     const view = [X, Y, this.w / 2 / z, this.h / 2 / z] as const;
     const crates = [...this.crates.values()].sort((a, b) => a.y - b.y || a.x - b.x);
-    const shore: Shore[] = crates.filter((c) => c.p > 0.01).map((c) => ({ x: c.x, y: c.y + 21, p: c.p }));
-    this.sea.shore(shore);
+    this.sea.shore(this.shores());
     this.sea.rip.fill(0);
     this.rips.forEach((r, i) => this.sea.rip.set([r.x, r.y + 20, 0.4 + r.age * 1.7, Math.max(0, 1 - r.age / 1.5)], i * 4));
     gl.viewport(0, 0, canvas.width, canvas.height);
