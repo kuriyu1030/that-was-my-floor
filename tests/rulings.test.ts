@@ -7,6 +7,7 @@ import {
 import { apply } from '../src/rules/flow.ts';
 import { islands } from '../src/rules/grid.ts';
 import { look, lookEv } from '../src/rules/look.ts';
+import { PLAN, create } from '../src/rules/state.ts';
 import type { State } from '../src/rules/state.ts';
 import { Table, spot } from './table.ts';
 
@@ -84,6 +85,15 @@ describe('盤面が変わる場面', () => {
     expect(takeable(t.s, spot('D2'))).toEqual([spot('D3')]);
     expect(cannonCells(t.s, spot('D2'))).toEqual([spot('D3')]);
     expect(stormCells(t.s, 0)).toEqual([spot('D3')]);
+  });
+  test('港の床は、くじで決まった場所から始める人の色になる', () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 12; i++) {
+      const s = create({ n: 4, rule: PLAN, seed: `iro${i}` });
+      s.seats.forEach((p, seat) => expect(s.floors[p.at]).toMatchObject({ t: 'P', n: seat }));
+      seen.add(s.seats.map((p) => p.port).join(''));
+    }
+    expect(seen.size).toBeGreaterThan(3);
   });
 });
 
