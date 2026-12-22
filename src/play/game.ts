@@ -1,5 +1,5 @@
 // 対局の進行。届いた出来事を順に見せ、いま何ができるかを画面に伝える。
-import { snd } from '../audio/sound.ts';
+import { ambience, music, snd } from '../audio/sound.ts';
 import { FOLK } from '../cpu/folk.ts';
 import type { Folk } from '../cpu/folk.ts';
 import { KIND_OF, canUse, isPlant } from '../rules/cards.ts';
@@ -126,6 +126,7 @@ export class Game {
         const same: Ev[] = [e];
         if (e.e === 'meal' || e.e === 'gain' || e.e === 'heal' || e.e === 'work') while (p.evs[i + 1]?.e === e.e) same.push(p.evs[++i]!);
         for (const x of same) this.write(x);
+        this.tune();
         await Promise.all(same.map(async (x, n) => {
           await stage.tw.wait(n * 110);
           await show(this, x);
@@ -138,6 +139,7 @@ export class Game {
       stage.sync(p.view, this.host.me, this.host.players.map((x) => x.who));
       stage.frame();
       if (p.view.phase.t === 'over') this.over = true;
+      this.tune();
       this.mode = { m: 'idle' };
       stage.tw.rush = false;
     }
@@ -154,6 +156,14 @@ export class Game {
   private hour(): void {
     const p = this.view.phase;
     void this.stage.turnTo(p.t === 'turn' ? (p.half ? 'pm' : 'am') : p.t === 'dusk' ? 'dusk' : p.t === 'night' ? 'storm' : p.t === 'trim' ? this.stage.hour : 'dawn', 600);
+  }
+  /** 局面に合った曲 */
+  tune(): void {
+    if (this.brief || !this.disp) return;
+    const p = this.disp.phase.t;
+    if (p === 'over') return;
+    music(p === 'night' ? 'storm' : this.disp.day === this.disp.rule.days ? 'last' : 'day');
+    ambience(p === 'night' ? 'rain' : 'sea');
   }
   /** もうすることがなければ、番を終える */
   private auto(): void {

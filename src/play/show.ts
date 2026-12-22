@@ -1,5 +1,5 @@
 // 出来事を、盤の上の動きとして見せる
-import { snd } from '../audio/sound.ts';
+import { ambience, music, sfx as snd } from '../audio/sound.ts';
 import { FOLK } from '../cpu/folk.ts';
 import { KIND_OF, KINDS } from '../rules/cards.ts';
 import type { Kind } from '../rules/cards.ts';
@@ -571,6 +571,7 @@ async function boatOut(g: Game): Promise<void> {
 /** 迎えの船が来て、乗れる人だけを乗せて帰る */
 async function finale(g: Game, result: { lines: { seat: number; saved: boolean }[] }): Promise<void> {
   const { stage: s } = g;
+  if (!g.brief) { music(null); ambience('sea'); }
   s.whole();
   const top = Math.min(...[...s.crates.values()].map((c) => c.y));
   const ship = s.prop('ship', wx(SOS) + 900, Math.max(top - 60, wy(SOS) - GY * 2.4), 0, { k: 1, under: true, keep: true });
@@ -604,6 +605,7 @@ async function finale(g: Game, result: { lines: { seat: number; saved: boolean }
     for (const i of saved) s.dolls[i]!.off = true;
   } else await s.tw.wait(900);
   s.props.delete(ship);
+  if (!g.brief) music(g.host.me < 0 || saved.includes(g.host.me) ? 'win' : 'lose');
 }
 
 export const nameOf = (who: number): string => FOLK[who]!.name;

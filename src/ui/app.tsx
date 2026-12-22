@@ -1,6 +1,6 @@
 // 画面の行き来
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { quiet } from '../audio/sound.ts';
+import { ambience, music, quiet, volume, warm } from '../audio/sound.ts';
 import { FOLK } from '../cpu/folk.ts';
 import { Game, SPEED } from '../play/game.ts';
 import { Solo, forget, saved } from '../play/host.ts';
@@ -42,6 +42,8 @@ export function App({ stage }: { stage: Stage }) {
   const runDemo = (): void => {
     stage.clear();
     quiet(true);
+    music('title');
+    ambience('sea');
     const h = Solo.fresh(SIX, shuffle(FOLK.map((_, i) => i)).slice(0, 4).map(cpu), -1, undefined, false);
     h.pause = 900;
     const g = new Game(stage, h, { fast: false, askEnd: true });
@@ -50,6 +52,8 @@ export function App({ stage }: { stage: Stage }) {
     h.open();
   };
   useEffect(() => {
+    volume(prefs.bgm, prefs.sfx);
+    warm();
     runDemo();
     return hold(stage, (c) => live.current?.tap(c), () => !!live.current);
   }, []);
