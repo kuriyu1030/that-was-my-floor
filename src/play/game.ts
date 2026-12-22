@@ -15,6 +15,8 @@ import type { State, Terms, Turn } from '../rules/state.ts';
 import type { Stage } from '../scene/stage.ts';
 import type { Host, Push } from './host.ts';
 import { show } from './show.ts';
+import { blank, count } from './tally.ts';
+import type { Stat } from './tally.ts';
 import { KIND, SAY, tell } from './words.ts';
 
 export type Mode =
@@ -27,7 +29,8 @@ export type Mode =
   | { m: 'harpoon' }
   | { m: 'deal'; who: number; radio: number; how: 'open' | 'pitch' | 'reply'; from?: Terms };
 
-export interface Mark { cell: number; kind: 'go' | 'take' | 'both' | 'sea' | 'aim' | 'wash'; name: string; on?: boolean }
+/** who は、床ではなく人をねらうとき */
+export interface Mark { cell: number; kind: 'go' | 'take' | 'both' | 'sea' | 'aim' | 'wash'; name: string; on?: boolean; who?: number }
 export interface Choice { label: string; icon?: string; run: () => void; tone?: 'shu' | 'yama' | 'kami' | 'ai'; note?: string }
 export interface Pop { cell: number; title: string; lines: string[]; warn?: string; choices: Choice[] }
 export type Banner =
@@ -36,9 +39,6 @@ export type Banner =
   | { t: 'dusk' }
   | { t: 'die'; n: number; seats: number[] }
   | { t: 'ship' };
-
-export interface Stat { took: number; lost: number; floors: number; deals: number; yuka: number; shot: number; walk: number }
-const blank = (): Stat => ({ took: 0, lost: 0, floors: 0, deals: 0, yuka: 0, shot: 0, walk: 0 });
 
 export interface Options { fast: boolean; askEnd: boolean }
 /** 通し確認のときだけ速める */
@@ -53,9 +53,8 @@ export class Game {
   view!: State;
   /** 演出に合わせて動く、画面の数字 */
   disp!: State;
-  busy = true;
   ready = false;
-  mode: Mode = { m: 'idle' };
+  private doing: Mode = { m: 'idle' };
   pop: Pop | null = null;
   log: { day: number; text: string; ev: Ev['e'] }[] = [];
   bubbles = new Map<number, { text: string; loud: boolean; key: number }>();
@@ -71,6 +70,12 @@ export class Game {
   opts: Options;
   private queue: Push[] = [];
   private playing = false;
+  /** 見せている間も、自分の手は止めなくてよい（ほかの人の返事や、持ちかけが届いただけ） */
+  private held = false;
+  /** 自分の手を送って、1=返事待ち、2=届いた返事をまだ見せていない */
+  private flight: 0 | 1 | 2 = 0;
+  /** どの知らせまで見せたか */
+  private seen: number | undefined;
   private listeners = new Set<() => void>();
   private key = 0;
   private wasFloors: State['floors'] = {};
@@ -88,10 +93,32 @@ export class Game {
     host.onSay = (seat, line) => this.heard(seat, line);
     host.onChange = () => this.bump();
   }
+  /** もう片づけた対局か */
+  get gone(): boolean {
+    return this.dead;
+  }
   close(): void {
     this.dead = true;
     this.host.close();
     this.stage.tw.finish();
+  }
+
+  /** 操作を受けつけない間 */
+  get busy(): boolean {
+    return !this.ready || this.flight > 0 || (this.playing && !this.held);
+  }
+  /** いま何をしようとしているか */
+  get mode(): Mode {
+    return this.doing;
+  }
+  set mode(m: Mode) {
+    const was = this.pitching();
+    this.doing = m;
+    // 番の人へ話を組み立てている間は、その人がCPUなら待ってもらう
+    if (was !== this.pitching()) this.host.hold?.(!was);
+  }
+  private pitching(): boolean {
+    return this.doing.m === 'deal' && this.doing.how === 'pitch';
   }
 
   listen(f: () => void): () => void {
@@ -104,26 +131,50 @@ export class Game {
 
   // -------------------------------------------------------------- 再生
 
+  /** 自分が何を待たれているか。手元も同じなら、ほかの人の知らせが届いても、選びかけはそのまま使える */
+  private need(v: State): string {
+    const me = this.host.me;
+    if (me < 0 || !waiting(v).includes(me)) return '';
+    const p = v.phase;
+    const { hand, at, water, food, tired } = v.seats[me]!;
+    return JSON.stringify([v.day, p.t, p.t === 'turn' ? [p.half, p.step, p.sub] : p.t === 'dawn' ? p.ask : p.t === 'dusk' ? p.step : 0, hand, at, water, food, tired]);
+  }
+  /** 開いている物のうち、次の局面ではもう合わない物をたたむ */
+  private tidy(next: State): void {
+    const same = (c: number): boolean => JSON.stringify([this.view.floors[c], this.view.seats.map((s) => s.at === c)]) === JSON.stringify([next.floors[c], next.seats.map((s) => s.at === c)]);
+    // 押して中身を見ているだけなら、自分の番が来るまでは閉じない
+    if (this.pop && !((this.held || (!this.pop.choices.length && !this.need(next))) && same(this.pop.cell))) this.pop = null;
+    const m = this.mode;
+    if (this.held || m.m === 'idle') return;
+    if (m.m === 'deal' && m.how === 'pitch' && !this.flight) {
+      if (this.partner(next) === m.who && !this.need(next)) return;
+      this.note(next.phase.t === 'turn' && next.phase.seat === m.who ? 'いまは話しかけられません' : `${this.name(m.who)}の番が終わりました`);
+    }
+    this.mode = { m: 'idle' };
+  }
   private async run(): Promise<void> {
     if (this.playing) return;
     this.playing = true;
     const { stage } = this;
     while (this.queue.length && !this.dead) {
       const p = this.queue.shift()!;
-      this.busy = true;
+      this.held = !!this.view && !this.flight && this.need(p.view) !== '' && this.need(p.view) === this.need(this.view);
       // 溜まりすぎたとき、画面が隠れているときは、動きを省いて追いつく
       stage.tw.rush = document.hidden || this.queue.length > 5 || !this.view;
       stage.tw.rate = SPEED * (this.opts.fast ? 1.75 : 1) * (this.queue.length > 1 ? 1.4 : 1);
       if (!this.view) {
         this.view = this.disp = structuredClone(p.view);
-        stage.sync(p.view, this.host.me, this.host.players.map((x) => x.who));
+        stage.sync(p.view, this.host.players.map((x) => x.who));
         // 始まりは、箱を伏せた状態に戻してから見せる
         stage.frame(true);
         stage.tw.rush = document.hidden || p.evs.length === 0;
         this.ready = true;
       }
-      if (!p.evs.length) this.partial = true;
-      this.pop = null;
+      if (p.whole) {
+        if (p.tally) this.stats = p.tally;
+        else this.partial = true;
+      }
+      this.tidy(p.view);
       this.bump();
       for (let i = 0; i < p.evs.length; i++) {
         const e = p.evs[i]!;
@@ -141,15 +192,15 @@ export class Game {
       }
       this.view = p.view;
       this.disp = structuredClone(p.view);
-      stage.sync(p.view, this.host.me, this.host.players.map((x) => x.who));
+      this.seen = p.n;
+      stage.sync(p.view, this.host.players.map((x) => x.who));
       stage.frame();
       if (p.view.phase.t === 'over') this.over = true;
       this.tune();
-      this.mode = { m: 'idle' };
       stage.tw.rush = false;
     }
     this.playing = false;
-    this.busy = false;
+    if (this.flight === 2) this.flight = 0;
     this.hour();
     this.room();
     this.bump();
@@ -184,27 +235,17 @@ export class Game {
   }
 
   private write(ev: Ev): void {
-    const s = this.stats;
+    count(this.stats, ev, this.disp.floors, this.disp.seats.map((p) => p.at));
     if (ev.e === 'take' || ev.e === 'harpoon' || (ev.e === 'use' && (ev.kind === 'H' || ev.kind === 'X'))) {
-      const cell = ev.at!;
       this.wasFloors = { ...this.disp.floors };
-      s[ev.seat]!.took++;
-      if (ev.e === 'use' && ev.kind === 'X') s[ev.seat]!.shot++;
-      const isle = island(this.wasFloors, cell);
-      this.disp.seats.forEach((p, i) => { if (i !== ev.seat && isle.has(p.at)) s[i]!.lost++; });
-      delete this.disp.floors[cell];
+      delete this.disp.floors[ev.at!];
     } else if (ev.e === 'storm') {
       this.wasFloors = { ...this.disp.floors };
       delete this.disp.floors[ev.at];
     } else if (ev.e === 'float') {
       for (const c of ev.at) this.disp.floors[c] = { t: 'C', n: -1, up: false, seen: 0 };
-      s[ev.seat]!.floors += ev.at.length;
-    } else if (ev.e === 'lay') {
-      this.disp.floors[ev.at] = { t: 'C', n: KIND_OF.indexOf(ev.kind), up: true, seen: 0 };
-      s[ev.seat]!.floors++;
-    } else if (ev.e === 'drift') this.disp.floors[ev.at] = { t: 'C', n: -1, up: false, seen: 0 };
-    else if (ev.e === 'deal') { s[ev.seat]!.deals++; s[ev.who]!.deals++; }
-    else if (ev.e === 'walk') s[ev.seat]!.walk += ev.path.length;
+    } else if (ev.e === 'lay') this.disp.floors[ev.at] = { t: 'C', n: KIND_OF.indexOf(ev.kind), up: true, seen: 0 };
+    else if (ev.e === 'drift') this.disp.floors[ev.at] = { t: 'C', n: -1, up: false, seen: 0 };
     const text = tell(ev, (i) => this.name(i), this.host.me);
     if (text) {
       this.log.push({ day: this.disp.day, text, ev: ev.e });
@@ -294,16 +335,21 @@ export class Game {
   // -------------------------------------------------------------- 操作
 
   async act(cmd: Cmd): Promise<void> {
-    if (this.busy) return;
+    // 話を持ちかけるのは、相手が動いている最中でもよい
+    if (this.flight || (this.busy && !(this.ready && cmd.c === 'pitch'))) return;
     this.pop = null;
-    this.mode = { m: 'idle' };
+    // 条件を組んだ紙は、通ってからたたむ。断られたら、続きから直せる
+    if (this.mode.m !== 'deal') this.mode = { m: 'idle' };
     this.stage.extra = [];
-    this.busy = true;
+    this.flight = 1;
     this.bump();
     try {
-      await this.host.send(cmd);
+      await this.host.send(cmd, this.seen);
+      this.flight = this.playing ? 2 : 0;
+      this.mode = { m: 'idle' };
+      this.bump();
     } catch (e) {
-      this.busy = false;
+      this.flight = 0;
       snd('no');
       this.note((e as Error).message || 'うまくいきませんでした');
       this.bump();
@@ -374,7 +420,7 @@ export class Game {
       if (k === 'X') return mk(cannonCells(v, this.self.at), 'aim', '撃つ');
       if (k === 'B') return mk(boatCells(v, this.self.at), 'go', '渡る');
       if (k === 'H') return mk(hookCells(v, this.self.at), 'aim', '引き寄せる');
-      if (k === 'A') return snareSeats(v, me).map((i) => ({ cell: v.seats[i]!.at, kind: 'aim', name: `${this.name(i)}に投げる` }));
+      if (k === 'A') return snareSeats(v, me).map((i) => ({ cell: v.seats[i]!.at, kind: 'aim', name: `${this.name(i)}に投げる`, who: i }));
       return [];
     }
     const grab = new Set(t.step < 2 ? takeable(v, this.self.at) : []);
@@ -450,9 +496,8 @@ export class Game {
     const can = hit.kind;
     if (can === 'go') { void this.act({ c: 'walk', to: cell }); return; }
     const w = this.warn(cell);
-    const f = v.floors[cell]!;
     this.pop = {
-      cell, title: this.what(cell), lines: f.n >= 0 ? [this.gist(KIND_OF[f.n]!)] : [], ...(w ? { warn: w } : {}),
+      cell, title: this.what(cell), lines: this.inside(cell) ? this.about(cell) : [], ...(w ? { warn: w } : {}),
       choices: [
         ...(can === 'both' ? [{ label: '歩く', icon: 'foot', tone: 'kami' as const, run: () => void this.act({ c: 'walk', to: cell }) }] : []),
         { label: '取る', icon: 'take', tone: 'shu', run: () => void this.act({ c: 'take', at: cell }) },
@@ -470,8 +515,18 @@ export class Game {
     if (!f) return '海';
     if (f.t === 'S') return 'SOS';
     if (f.t === 'P') return '港';
-    if (f.n >= 0) return f.up ? KIND[KIND_OF[f.n]!].name : `${KIND[KIND_OF[f.n]!].name}（自分だけが知っている）`;
-    return '伏せた箱';
+    return f.n >= 0 ? KIND[KIND_OF[f.n]!].name : '伏せた箱';
+  }
+  /** 床や箱の中身。知らなければ null。表面には描かないので、押したときと、取るときに見せる */
+  inside(cell: number): Kind | null {
+    const f = this.view.floors[cell];
+    return f?.t === 'C' && f.n >= 0 ? KIND_OF[f.n]! : null;
+  }
+  /** 中身についての説明 */
+  private about(cell: number): string[] {
+    const f = this.view.floors[cell]!;
+    const k = this.inside(cell);
+    return k ? [this.gist(k), ...(f.up ? [] : ['中身を知っているのは、あなただけです。'])] : ['中身は、取るまで分かりません。'];
   }
   /** 押しても何もできないマスは、何なのかを教える */
   private inspect(cell: number): void {
@@ -487,7 +542,7 @@ export class Game {
     }
     snd('tap');
     const who = this.view.seats.flatMap((p, i) => (p.at === cell ? [i] : []));
-    const lines = f.t === 'S' ? ['帰りの船が着く床。はずせません。'] : f.t === 'P' ? ['はずせない床。朝、この島に人がいれば、箱が流れ着きます。'] : f.n >= 0 ? [this.gist(KIND_OF[f.n]!)] : ['中身は、取るまで分かりません。'];
+    const lines = f.t === 'S' ? ['帰りの船が着く床。はずせません。'] : f.t === 'P' ? ['はずせない床。朝、この島に人がいれば、箱が流れ着きます。'] : this.about(cell);
     if (who.length) lines.push(`${who.map((i) => this.name(i)).join('と')}が乗っています。`);
     this.pop = { cell, title: this.what(cell), lines, choices: [] };
     this.bump();
@@ -566,12 +621,16 @@ export class Game {
     if (this.host.lock) return this.host.lock.no;
     return this.layWhy() ?? (canFloat(this.view) ? null : supply(this.view) ? '最終日は海が荒れて、浮かべられません' : '箱の山がありません');
   }
-  /** 手番でないとき、話を持ちかけられる相手か */
+  /** 手番でないとき、話を持ちかけられる相手。いなければ null */
+  private partner(v: State): number | null {
+    const p = v.phase;
+    const me = this.host.me;
+    if (this.host.lock || me < 0 || p.t !== 'turn' || p.seat === me) return null;
+    return sameIsle(v, me, p.seat) && !p.dealt.includes(me) ? p.seat : null;
+  }
   pitchTo(): number | null {
     const p = this.view?.phase;
-    const me = this.host.me;
-    if (this.busy || this.host.lock || me < 0 || p?.t !== 'turn' || p.sub || p.seat === me) return null;
-    return sameIsle(this.view, me, p.seat) && !p.dealt.includes(me) ? p.seat : null;
+    return p?.t === 'turn' && !p.sub && !this.flight ? this.partner(this.view) : null;
   }
   loose(cell: number): boolean {
     return loose(this.view, cell);

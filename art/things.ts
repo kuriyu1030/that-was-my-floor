@@ -1,5 +1,5 @@
 // 海に浮かぶもの。木箱、港、SOS。上の面と手前の側面が見える角度で描く。
-import { INK, PAPER, Sheet, at, box, boxLine, circ, cut, fade, line, oval, path, poly, rag, ring } from './ink.ts';
+import { INK, PAPER, Sheet, at, box, boxLine, circ, fade, line, oval, path, poly, rag, ring } from './ink.ts';
 import type { G, Plate } from './ink.ts';
 
 const K = INK.sumi;
@@ -10,56 +10,36 @@ const SHADE: Plate = { dots: { cell: 2.3, angle: 45 }, wear: 0.05, rough: 0.05, 
 const topShape = (g: G): void => box(g, 5, 5, 100, 87, 3);
 const sideShape = (g: G): void => box(g, 5, 88, 100, 30, 2.4);
 
+/** 板を並べる。木目は、板だと分かるだけの薄さにとどめる */
 function planks(s: Sheet, seed: number, rows: number, tones: string[], y0: number, h: number, vertical = false): void {
   const size = (vertical ? 100 : h) / rows;
   for (let i = 0; i < rows; i++) {
     const c = tones[Math.floor(Math.abs(Math.sin(seed * 12.9 + i * 78.2)) * 977) % tones.length]!;
     s.base(c, (g) => (vertical ? box(g, 5 + i * size + 0.3, y0, size - 0.6, h, 0.8) : box(g, 5, y0 + i * size + 0.3, 100, size - 0.6, 0.8)), { rough: 0.25, wear: 0 });
   }
-  // 木目
   s.ink(INK.kuri, (g) => {
-    for (let i = 0; i < rows; i++) {
-      for (let k = 0; k < 4; k++) {
-        const a = rag(seed + i * 3.1, k * 2.7, 5);
-        const b = rag(seed + i * 1.7, k * 5.1, 6);
-        const len = 14 + b * 52;
-        if (vertical) {
-          const x = 5 + i * size + 3 + (k + a * 0.7) * ((size - 6) / 4);
-          line(g, `M${x} ${y0 + 3 + a * 12} q${(b - 0.5) * 3} ${h * 0.4} 0 ${h * 0.7}`, 0.55);
-        } else {
-          const y = y0 + i * size + 3 + (k + b * 0.6) * ((size - 6) / 4);
-          const x = 9 + a * (88 - len);
-          line(g, `M${x} ${y} q${len / 2} ${(b - 0.5) * 3.4} ${len} 0`, 0.55);
-        }
-      }
-      if ((i + seed) % 2 === 0 && !vertical) {
-        const kx = 18 + rag(seed, i, 9) * 70;
-        const ky = y0 + (i + 0.5) * size;
-        oval(g, kx, ky, 2.4, 1.3);
-        line(g, `M${kx - 6} ${ky + 0.6} q6 -4.4 12 0 M${kx - 6} ${ky - 0.6} q6 4.4 12 0`, 0.5);
-      }
+    for (let i = 0; i < rows; i++) for (let k = 0; k < 2; k++) {
+      const a = rag(seed + i * 3.1, k * 2.7, 5);
+      const b = rag(seed + i * 1.7, k * 5.1, 6);
+      const at = i * size + size * (k ? 0.68 : 0.32);
+      const len = (vertical ? h : 100) * (0.24 + b * 0.3);
+      const from = 10 + a * ((vertical ? h : 100) - len - 20);
+      line(g, vertical ? `M${5 + at} ${y0 + from} l0 ${len}` : `M${5 + from} ${y0 + at} l${len} 0`, 0.5);
     }
-  }, { tone: 0.5, wear: 0.4 });
+  }, { tone: 0.2, wear: 0.5 });
 }
 
 const nail = (g: G, x: number, y: number): void => circ(g, x, y, 1.15);
 
-/** 木箱の本体。label のための場所は空けておく */
-function crate(s: Sheet, seed: number): void {
-  s.base('#a8713f', sideShape, { rough: 0.3 });
-  planks(s, seed + 40, 2, ['#b57d48', '#a8713f', '#b98350'], 90, 27);
+/** 上の面と側面のふち */
+const edges = (g: G, w: number): void => {
+  boxLine(g, 5, 5, 100, 87, 3, w);
+  line(g, 'M5 91 L5 114 Q5 118 9 118 L101 118 Q105 118 105 114 L105 91', w);
+};
+function side(s: Sheet, seed: number, tones: string[]): void {
+  s.base(tones[0]!, sideShape, { rough: 0.3 });
+  planks(s, seed + 40, 2, tones, 90, 27);
   s.ink(INK.kuri, (g) => { fade(g, 0, 90, 0, 119, 0.15, 0.7); sideShape(g); }, { tone: 0.75, wear: 0.1 });
-  s.base('#d9a566', topShape, { rough: 0.35 });
-  planks(s, seed, 4, ['#dcaa6b', '#d39d5c', '#e2b478', '#cf9854'], 5, 87);
-  s.ink(K, (g) => {
-    for (let i = 1; i < 4; i++) line(g, `M5.5 ${5 + i * 21.75} L104.5 ${5 + i * 21.75}`, 1.15);
-    line(g, 'M5.5 104.6 L104.5 104.6', 1.1);
-    boxLine(g, 5, 5, 100, 87, 3, 2.1);
-    line(g, 'M5 91 L5 114 Q5 118 9 118 L101 118 Q105 118 105 114 L105 91', 2.1);
-    for (let i = 0; i < 4; i++) for (const x of [10.5, 99.5]) { nail(g, x, 11 + i * 21.75); nail(g, x, 20.5 + i * 21.75); }
-    for (const x of [10.5, 99.5]) { nail(g, x, 97.5); nail(g, x, 111.5); }
-  });
-  s.base('#f3d49c', (g) => line(g, 'M8 7.4 L101 7.4', 1), { tone: 0.7 });
 }
 
 const stencil = (g: G, text: string, x: number, y: number, size: number, k = 1): void => {
@@ -72,47 +52,36 @@ const stencil = (g: G, text: string, x: number, y: number, size: number, k = 1):
   g.fillText(text, 0, 0);
   g.restore();
 };
-/** 型紙のつなぎの隙間 */
-const bridges = (g: G, xs: number[], y0: number, y1: number): void => cut(g, () => { for (const x of xs) line(g, `M${x} ${y0} L${x} ${y1}`, 1.1); });
+// 床の表面は無地にする。絵が乗るのは SOS と施設だけ
 
-/** 伏せた箱に吹きつけた荷印 */
-const MARKS: ((g: G) => void)[] = [
-  (g) => { // 天地無用
-    for (const x of [30, 80]) path(g, `M${x} 17 l11 15 l-6.6 0 l0 18 l-8.8 0 l0 -18 l-6.6 0Z`);
-    box(g, 17, 53.5, 76, 3.2);
-    stencil(g, '天地無用', 55, 72, 21);
-    bridges(g, [31, 55, 78], 61, 84);
-  },
-  (g) => { // 水濡厳禁。海に浮いているのに
-    path(g, 'M30 44 C32 26 44 18 55 18 C66 18 78 26 80 44 C74 39 68 39 63.5 44 C58 39 52 39 46.5 44 C42 39 36 39 30 44Z');
-    line(g, 'M55 42 L55 54 C55 60 47 60 47 55', 3);
-    line(g, 'M55 18 L55 14', 3);
-    stencil(g, '水濡厳禁', 55, 73, 21);
-    bridges(g, [31, 55, 78], 62, 85);
-  },
-  (g) => { // ワレモノ
-    path(g, 'M42 15 L68 15 L65 34 C64 40 59 42 57 42.4 L57 51 L64 54 L64 56.6 L46 56.6 L46 54 L53 51 L53 42.4 C51 42 46 40 45 34Z');
-    cut(g, () => line(g, 'M58 15 L55 22 L60 27 L56.4 33', 1.7));
-    stencil(g, 'ワレモノ', 55, 73, 22);
-    bridges(g, [32, 55, 77], 62, 85);
-  },
-  (g) => { // 取扱注意
-    boxLine(g, 15, 15, 80, 66, 2, 3);
-    stencil(g, '取扱', 55, 34, 31, 1.12);
-    stencil(g, '注意', 55, 64, 31, 1.12);
-    bridges(g, [40.5, 70], 18, 80);
-  },
-];
-
-export const CRATES = MARKS.length;
-/** 伏せた箱 */
+export const CRATES = 4;
+/** 伏せた箱。横に打った板のふた */
 export function shut(s: Sheet, i: number): void {
-  crate(s, i * 7 + 3);
-  s.ink(K, MARKS[i]!, { tone: 0.86, wear: 0.85, rough: 0.28 });
+  side(s, i * 7 + 3, ['#a8713f', '#b57d48', '#b98350']);
+  s.base('#d9a566', topShape, { rough: 0.35 });
+  planks(s, i * 7 + 3, 4, ['#dcaa6b', '#d5a161', '#e0b073', '#d19b59'], 5, 87);
+  s.ink(K, (g) => {
+    for (let k = 1; k < 4; k++) line(g, `M5.5 ${5 + k * 21.75} L104.5 ${5 + k * 21.75}`, 1.15);
+    line(g, 'M5.5 104.6 L104.5 104.6', 1.1);
+    edges(g, 2.1);
+    for (let k = 0; k < 4; k++) for (const x of [10.5, 99.5]) { nail(g, x, 11 + k * 21.75); nail(g, x, 20.5 + k * 21.75); }
+    for (const x of [10.5, 99.5]) { nail(g, x, 97.5); nail(g, x, 111.5); }
+  });
+  s.base('#f3d49c', (g) => line(g, 'M8 7.4 L101 7.4', 1), { tone: 0.7 });
 }
-/** ラベルを貼る箱 */
+/** 札を置いた床。中身が知れているので、縦に張った白木で見分ける。施設なら、この上に絵が乗る */
 export function bare(s: Sheet, i: number): void {
-  crate(s, i * 5 + 11);
+  side(s, i * 5 + 11, ['#c39a63', '#ba8f58', '#cba36d']);
+  s.base('#ecd3a4', topShape, { rough: 0.35 });
+  planks(s, i * 5 + 11, 5, ['#efd9ad', '#e8cd9b', '#f3e0b9', '#e5c893'], 5, 87, true);
+  s.ink(K, (g) => {
+    for (let k = 1; k < 5; k++) line(g, `M${5 + k * 20} 6 L${5 + k * 20} 91.5`, 1.05);
+    line(g, 'M5.5 104.6 L104.5 104.6', 1.1);
+    edges(g, 2.1);
+    for (let k = 0; k < 5; k++) for (const y of [10, 87]) nail(g, 15 + k * 20, y);
+    for (const x of [10.5, 99.5]) { nail(g, x, 97.5); nail(g, x, 111.5); }
+  });
+  s.base('#fff1cf', (g) => line(g, 'M8 7.4 L101 7.4', 1), { tone: 0.7 });
 }
 
 /** 席の旗。色と柄の両方で見分ける */
@@ -130,29 +99,14 @@ export function flag(g: G, seat: number, x: number, y: number, w: number, h: num
   else poly(g, [cx, y + h * 0.13, x + w * 0.5 + h * 0.37, cy, cx, y + h * 0.87, x + w * 0.5 - h * 0.37, cy]);
 }
 
-/** 港。はずせない床 */
-export function port(s: Sheet, seat: number): void {
-  const c = SEAT[seat]!;
-  s.base('#8a5a35', sideShape, { rough: 0.3 });
-  s.ink(INK.kuri, (g) => { fade(g, 0, 90, 0, 119, 0.3, 0.9); sideShape(g); });
-  s.base(PAPER, topShape, { rough: 0.35 });
-  s.ink(c, (g) => {
-    box(g, 6, 6, 98, 85, 2.5);
-    cut(g, () => {
-      g.save();
-      g.beginPath();
-      g.rect(15, 14, 80, 69);
-      g.clip();
-      flag(g, seat, 15, 14, 80, 69);
-      g.restore();
-      boxLine(g, 12, 11, 86, 75, 2, 1.6);
-    });
-  }, { wear: 0.7, rough: 0.3 });
+/** 港。はずせない床。潮で色の抜けた桟橋に、綱をかける杭が立つ */
+export function port(s: Sheet): void {
+  side(s, 5, ['#6f5a47', '#66523f', '#79634e']);
+  s.base('#a3927a', topShape, { rough: 0.35 });
+  planks(s, 23, 4, ['#a89780', '#9c8b74', '#b1a18a', '#94836d'], 5, 87);
   s.ink(K, (g) => {
-    for (let i = 1; i < 5; i++) line(g, `M${5 + i * 20} 6 L${5 + i * 20} 91`, 0.9);
-    boxLine(g, 5, 5, 100, 87, 3, 2.3);
-    line(g, 'M5 91 L5 114 Q5 118 9 118 L101 118 Q105 118 105 114 L105 91', 2.3);
-    for (let i = 0; i < 5; i++) for (const y of [9.4, 87.6]) { nail(g, 11 + i * 20, y); nail(g, 19 + i * 20, y); }
+    for (let k = 1; k < 4; k++) line(g, `M5.5 ${5 + k * 21.75} L104.5 ${5 + k * 21.75}`, 1.3);
+    edges(g, 2.3);
   });
   // 船よけの古タイヤ
   for (const x of [27, 55, 83]) {
@@ -161,10 +115,14 @@ export function port(s: Sheet, seat: number): void {
     s.ink(K, (g) => { ring(g, x, 105, 9.4, 1.5); ring(g, x, 105, 4.1, 1.4); line(g, `M${x} 96 L${x} 91`, 1.6); });
     s.base('#6e7b80', (g) => { g.lineWidth = 1; g.beginPath(); g.arc(x, 105, 7, Math.PI * 1.05, Math.PI * 1.6); g.stroke(); });
   }
-  // 綱をかける杭
-  for (const [x, y] of [[13.5, 15], [96.5, 15]] as const) {
-    s.base('#33444f', (g) => { box(g, x - 3.4, y - 4, 6.8, 9, 1.6); oval(g, x, y - 5, 5.4, 2.8); });
-    s.ink(K, (g) => { boxLine(g, x - 3.4, y - 4, 6.8, 9, 1.6, 1.2); g.beginPath(); g.ellipse(x, y - 5, 5.4, 2.8, 0, 0, 7); g.stroke(); });
+  // 綱をかける杭。奥の2本に、綱が渡してある
+  const rope = 'M17 17 C36 31 74 31 93 17';
+  s.base('#d9c08f', (g) => line(g, rope, 5.2), { rough: 0.2 });
+  s.ink(K, (g) => { line(g, 'M17 14.4 C36 28.4 74 28.4 93 14.4 M17 19.6 C36 33.6 74 33.6 93 19.6', 1.2); for (let k = 0; k < 11; k++) { const t = 0.08 + k * 0.084; const x = 17 + 76 * t; const y = 17 + 42 * t * (1 - t); line(g, `M${x - 1.6} ${y + 2} l3.2 -4`, 0.9); } });
+  for (const [x, y] of [[16, 17], [94, 17], [16, 84], [94, 84]] as const) {
+    s.base('#2f3f4a', (g) => { box(g, x - 5, y - 7, 10, 13, 2); oval(g, x, y - 8, 8, 4.2); });
+    s.base('#6e7f88', (g) => oval(g, x - 1.6, y - 8.8, 4, 1.6), { rough: 0.2 });
+    s.ink(K, (g) => { boxLine(g, x - 5, y - 7, 10, 13, 2, 1.4); g.beginPath(); g.ellipse(x, y - 8, 8, 4.2, 0, 0, 7); g.lineWidth = 1.5; g.stroke(); });
   }
 }
 

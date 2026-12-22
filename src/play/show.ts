@@ -1,6 +1,6 @@
 // 出来事を、盤の上の動きとして見せる
 import { ambience, music, sfx as snd } from '../audio/sound.ts';
-import { KIND_OF } from '../rules/cards.ts';
+import { KIND_OF, isPlant } from '../rules/cards.ts';
 import type { Kind } from '../rules/cards.ts';
 import type { Ev } from '../rules/flow.ts';
 import { SOS, around } from '../rules/grid.ts';
@@ -41,7 +41,7 @@ async function icons(g: Game, d: Doll, water: number, food: number, up: boolean)
     s.props.delete(p);
   }));
 }
-/** 箱を手元へ引き寄せて、しまう */
+/** 床や箱を手元へ引き寄せて、しまう。中身が分かるときは、札に変わる */
 async function fetch(g: Game, c: Crate, d: Doll, kind: Kind | null): Promise<void> {
   const { stage: s } = g;
   const [x, y, z] = [c.x, c.y, c.z];
@@ -51,13 +51,20 @@ async function fetch(g: Game, c: Crate, d: Doll, kind: Kind | null): Promise<voi
     c.z = z + (128 - z) * t + Math.sin(t * Math.PI) * 26;
     c.k = 1 - 0.36 * t;
   }, both);
-  if (kind && !c.kind) {
-    await s.tw.go(120, (t) => { c.k = 0.64 + 0.12 * t; });
-    c.kind = kind;
-    c.peeked = null;
-    snd('reveal');
+  if (kind) {
+    const p = s.prop('card', c.x, c.y, c.z, { kind, k: 0.4 });
+    if (!c.kind) snd('reveal');
+    s.crates.delete(c.cell);
+    // 自分が取った物は、大きく見せる
+    const big = d === s.dolls[g.host.me] ? 1.15 : 0.74;
+    await s.tw.go(200, (t) => { p.k = 0.4 + (big - 0.4) * t; p.z = 128 + 34 * big * t; }, back);
+    await s.tw.wait(big > 1 ? 560 : 380);
+    const z = p.z;
+    await s.tw.go(190, (t) => { p.k = big * (1 - t); p.z = z - (z - 78) * t; }, lin);
+    s.props.delete(p);
+    return;
   }
-  await s.tw.wait(kind ? 420 : 170);
+  await s.tw.wait(170);
   await s.tw.go(170, (t) => { c.k = 0.64 * (1 - t); c.z = 128 - 52 * t; }, lin);
   s.crates.delete(c.cell);
 }
@@ -75,7 +82,7 @@ async function toss(g: Game, name: string, from: [number, number, number], to: [
   }, lin);
   s.props.delete(p);
 }
-const cardProp = (k: Kind | null): [string, Partial<Prop>] => (k ? ['card', { kind: k, k: 0.42 }] : ['shut3', { k: 0.34 }]);
+const cardProp = (k: Kind | null): [string, Partial<Prop>] => (k ? ['card', { kind: k, k: 0.42 }] : ['shut0', { k: 0.34 }]);
 
 async function gone(g: Game, c: number, how: 'smash' | 'wash', kind: Kind | null = null): Promise<void> {
   const { stage: s } = g;
@@ -91,15 +98,22 @@ async function gone(g: Game, c: number, how: 'smash' | 'wash', kind: Kind | null
     await s.tw.wait(380);
     return;
   }
-  const dir = Math.random() < 0.5 ? -1 : 1;
+  // 島の外側へ流す
+  const all = [...s.crates.values()];
+  const dir = b.x < all.reduce((n, q) => n + q.x, 0) / all.length ? -1 : 1;
   s.spray(b.x, b.y + 20, 14, 1.15);
   s.shake(7);
   await s.tw.go(300, (t) => { b.rot = Math.sin(t * 13) * 0.12; b.z = 3 + Math.sin(t * Math.PI) * 14; b.p = 1 - t; }, lin);
   // 伏せた箱は、流されながらふたが開いて、中身が知れる
   const shut = !!kind && !b.kind;
-  if (shut) { b.kind = kind; b.peeked = null; snd('reveal'); }
   const [x, y] = [b.x, b.y];
-  await s.tw.go(shut ? 1150 : 620, (t) => { b.x = x + dir * 210 * t; b.y = y + 46 * t; b.rot = dir * 0.95 * t; b.z = 3 - 3 * t; b.sink = 34 * t * t; b.a = 1 - t ** 3; }, lin);
+  const p = shut ? s.prop('card', x, y, 30, { kind, k: 0 }) : null;
+  if (p) snd('reveal');
+  await s.tw.go(shut ? 1150 : 620, (t) => {
+    b.x = x + dir * 210 * t; b.y = y + 46 * t; b.rot = dir * 0.95 * t; b.z = 3 - 3 * t; b.sink = 34 * t * t; b.a = 1 - t ** 3;
+    if (p) { p.x = b.x; p.y = b.y; p.z = 30 + 44 * t; p.k = 0.86 * Math.min(1, t * 6); p.a = b.a; }
+  }, lin);
+  if (p) s.props.delete(p);
   s.crates.delete(c);
 }
 
@@ -167,8 +181,14 @@ export async function show(g: Game, ev: Ev): Promise<void> {
       if (!c) return;
       snd('peek');
       await tw.go(170, (t) => { c.z = 9 * t; c.rot = 0.06 * t; });
-      if (ev.kind) c.peeked = ev.kind;
-      await tw.wait(ev.kind ? 420 : 200);
+      if (ev.kind) {
+        // のぞいた本人にだけ、中身の札が見える
+        const p = s.prop('card', c.x, c.y, 14, { kind: ev.kind, k: 0 });
+        await tw.go(220, (t) => { p.k = 1.1 * t; p.z = 14 + 62 * t; }, back);
+        await tw.wait(950);
+        await tw.go(180, (t) => { p.k = 1.1 * (1 - t); p.z = 76 - 62 * t; }, lin);
+        s.props.delete(p);
+      } else await tw.wait(200);
       await tw.go(200, (t) => { c.z = 9 * (1 - t); c.rot = 0.06 * (1 - t); });
       return;
     }
@@ -309,6 +329,10 @@ export async function show(g: Game, ev: Ev): Promise<void> {
       p.hand.pop();
       snd('card');
       await toss(g, 'card', [d.x, d.y, 90], [wx(ev.at), wy(ev.at), 40], 300, 40, { kind: ev.kind, k: 0.6 });
+      // 何を置いたのかが読めるだけ、間を取る。床になったら、絵は残らない
+      const p2 = s.prop('card', wx(ev.at), wy(ev.at), 40, { kind: ev.kind, k: 0.6 });
+      await tw.wait(isPlant(ev.kind) ? 60 : 260);
+      s.props.delete(p2);
       void tw.wait(200).then(() => snd('splash'));
       await s.land(s.crate(ev.at, { t: 'C', n: idOf(ev.kind), up: true, seen: 0 }), 40);
       s.frame();
@@ -586,6 +610,8 @@ async function finale(g: Game, result: { lines: { seat: number; saved: boolean }
   g.banner(null);
   const saved = result.lines.filter((l) => l.saved).map((l) => l.seat);
   for (const [n, i] of saved.entries()) {
+    // 見終わる前に、次の対局が始まることがある
+    if (g.gone) return;
     const d = s.dolls[i]!;
     s.mood(d, 1, 6000);
     snd('hop');
@@ -601,13 +627,15 @@ async function finale(g: Game, result: { lines: { seat: number; saved: boolean }
     g.chat(l.seat, 'left');
   }
   await s.tw.wait(700);
+  if (g.gone) return;
   if (saved.length) {
     snd('horn');
     const x = ship.x;
-    const xs = saved.map((i) => s.dolls[i]!.x);
-    await s.tw.go(2600, (t) => { ship.x = x - 900 * t; saved.forEach((i, n) => { s.dolls[i]!.x = xs[n]! - 900 * t; }); }, (t) => t * t);
-    for (const i of saved) s.dolls[i]!.off = true;
+    const crew = saved.map((i) => s.dolls[i]!);
+    const xs = crew.map((d) => d.x);
+    await s.tw.go(2600, (t) => { ship.x = x - 900 * t; crew.forEach((d, n) => { d.x = xs[n]! - 900 * t; }); }, (t) => t * t);
+    for (const d of crew) d.off = true;
   } else await s.tw.wait(900);
   s.props.delete(ship);
-  if (!g.brief) music(g.host.me < 0 || saved.includes(g.host.me) ? 'win' : 'lose');
+  if (!g.brief && !g.gone) music(g.host.me < 0 || saved.includes(g.host.me) ? 'win' : 'lose');
 }

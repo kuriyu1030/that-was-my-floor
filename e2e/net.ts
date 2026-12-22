@@ -36,6 +36,8 @@ class Bot {
   poked = 0;
   evs = 0;
   bytes = 0;
+  /** 途中から見直す知らせに付いてきた、集計の人数 */
+  tally = 0;
   /** 自分で考えて動くか */
   auto = true;
   closed = 0;
@@ -67,8 +69,8 @@ class Bot {
   up(u: Up): void {
     if (this.ws.readyState === 1) this.ws.send(JSON.stringify(u));
   }
-  do(cmd: Cmd): void {
-    this.up({ t: 'do', id: ++this.id, cmd });
+  do(cmd: Cmd, n = this.n): void {
+    this.up({ t: 'do', id: ++this.id, cmd, n });
   }
   /** 返事を待っている操作。画面と同じく、返るまで次は送らない */
   private asked = 0;
@@ -79,7 +81,8 @@ class Bot {
     else if (m.t === 'say') this.said.push(m.i);
     else if (m.t === 'poke') this.poked++;
     else {
-      must(m.n > this.n || m.evs.length === 0, `${this.name}: 知らせの順番が前後した`);
+      must(m.n > this.n || m.whole, `${this.name}: 知らせの順番が前後した`);
+      if (m.whole) this.tally = m.tally?.length ?? 0;
       this.n = m.n;
       if (m.id === this.asked) this.asked = 0;
       this.view = m.view;
@@ -154,6 +157,7 @@ async function full(people: number, cpus: number, rule: string): Promise<string>
     b.view = null;
     await b.open(1);
     await until(() => b.view && b.room?.me === 1, '同じ席に戻れる');
+    must(b.tally === people + cpus, '戻った人に、それまでの集計が届いていない');
   }
   await until(() => bots.every(over), `${people}人とCPU${cpus}で最後まで`, 52000);
   const v = bots.map((x) => (x.view ? facts(x.view) : ''));
@@ -163,8 +167,16 @@ async function full(people: number, cpus: number, rule: string): Promise<string>
   // もう一局と、部屋へ戻る
   if (people === 2 && !LIVE) {
     const n = a.n;
+    const b = bots[1]!;
+    // 結果を見ている間に線が切れた人の席は、再戦でも残る
+    b.close();
+    await until(() => a.room!.seats[1]!.on === false, '結果の画面で切れたことが伝わる');
     a.up({ t: 'go' });
     await until(() => a.view!.phase.t !== 'over' && a.n > n && a.room!.games === 2, '再戦');
+    must(a.room!.seats.length === 2, '切れていた人の席が、再戦で消えた');
+    b.view = null;
+    await b.open(1);
+    await until(() => b.view && b.room?.me === 1, '再戦でも同じ席に戻れる');
     await until(() => bots.every(over), '再戦も最後まで', 40000);
     a.up({ t: 'lobby' });
     await until(() => bots.every((x) => x.room!.state === 'lobby'), '部屋へ戻る');
@@ -198,6 +210,10 @@ async function rough(): Promise<string> {
   a.up({ t: 'go' });
   await until(() => a.view, '始まる');
   must(a.view!.rule.id === 'six', 'ルールが壊れた');
+  a.no = [];
+  a.up({ t: 'do', id: 1, cmd: { c: 'tool', tool: 'dive' }, n: 0 });
+  await until(() => a.no.some((x) => x.includes('番が変わりました')), '古い知らせを見て決めた操作は断る');
+  a.no = [];
   for (const cmd of [{ c: 'walk', to: 'x' }, { c: 'take', at: -5 }, { c: 'float', at: [1, 2, 3] }, { c: 'deal', who: 9, terms: {} }, { c: 'tool', tool: 'bomb' }, { c: 'pick', card: 1e9 }, { c: 'constructor' }]) a.up({ t: 'do', id: 1, cmd: cmd as unknown as Cmd });
   await until(() => a.no.length >= 7, 'おかしな操作は断る');
   const n = a.no.length;

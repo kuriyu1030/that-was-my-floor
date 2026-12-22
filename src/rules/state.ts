@@ -233,7 +233,7 @@ export function create(o: Setup): State {
   const floors: Floors = { [SOS]: { t: 'S', n: 0, up: true, seen: 0 } };
   for (let p = 0; p < o.n; p++) {
     const [port, ...boxes] = PORTS[p]!;
-    floors[port!] = { t: 'P', n: ports.indexOf(p), up: true, seen: 0 };
+    floors[port!] = { t: 'P', n: p, up: true, seen: 0 };
     for (const c of boxes) floors[c] = { t: 'C', n: deck.shift()!, up: false, seen: 0 };
   }
 

@@ -19,7 +19,7 @@ for (let i = 0; i < Number(q.get('steps') ?? 90) && s.phase.t !== 'over'; i++) {
 }
 const st = new Stage(document.querySelector('canvas')!);
 await st.load();
-st.sync(look(s, 0), 0, (q.get('who') ?? '0,7,4,5').split(',').map(Number));
+st.sync(look(s, 0), (q.get('who') ?? '0,7,4,5').split(',').map(Number));
 st.pad = { t: Number(q.get('pt') ?? 0), r: 0, b: Number(q.get('pb') ?? 0), l: 0 };
 st.frame(true);
 const hour = (q.get('hour') ?? 'am') as Hour;
