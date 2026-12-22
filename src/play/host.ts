@@ -1,7 +1,7 @@
 // 対局の相手側。ひとり用（この端末で進める）と、通信用が同じ形を持つ。
 import { decide, maybePitch } from '../cpu/brain.ts';
 import { FOLK } from '../cpu/folk.ts';
-import { waiting } from '../rules/can.ts';
+import { sameIsle, waiting } from '../rules/can.ts';
 import { Refusal, apply, start } from '../rules/flow.ts';
 import type { Cmd, Ev } from '../rules/flow.ts';
 import { look, lookEv } from '../rules/look.ts';
@@ -90,9 +90,10 @@ export class Solo implements Host {
     if (this.shut || this.s.phase.t === 'over') return;
     // 手番でないCPUからの持ちかけ。何度も話しかけられると落ち着かないので、番ごとに1回まで
     const p = this.s.phase;
-    if (p.t === 'turn' && !p.sub && p.seat === this.me && p.step < 3 && !p.pitches.length && !p.dealt.length && Math.random() < 0.4) {
-      const i = Math.floor(Math.random() * this.s.n);
-      if (i !== this.me && this.players[i]?.cpu) {
+    if (p.t === 'turn' && !p.sub && p.seat === this.me && p.step < 3 && !p.pitches.length && !p.dealt.length && Math.random() < 0.8) {
+      const near = this.players.flatMap((q, k) => (q.cpu && k !== this.me && sameIsle(this.s, k, this.me) ? [k] : []));
+      const i = near[Math.floor(Math.random() * near.length)];
+      if (i !== undefined) {
         const c = maybePitch(look(this.s, i), i, Math.random, FOLK[this.players[i]!.who]!.nature);
         if (c) {
           this.timer = window.setTimeout(() => this.run(i, c), 900);

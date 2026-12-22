@@ -6,7 +6,7 @@ import { FOLK } from '../src/cpu/folk.ts';
 import { cleanCmd } from '../src/net/clean.ts';
 import { LIMITS, PING, PONG, SEATS, WIRE, cleanName } from '../src/net/wire.ts';
 import type { Down, RoomInfo, Up } from '../src/net/wire.ts';
-import { waiting } from '../src/rules/can.ts';
+import { sameIsle, waiting } from '../src/rules/can.ts';
 import { Refusal, apply, start } from '../src/rules/flow.ts';
 import type { Cmd, Ev } from '../src/rules/flow.ts';
 import { RULES } from '../src/rules/house.ts';
@@ -503,9 +503,10 @@ export class Room extends DurableObject<Env> {
   private idea(seat: number): void {
     const d = this.d!;
     const p = d.game?.phase;
-    if (p?.t !== 'turn' || p.sub || p.seat !== seat || p.step > 2 || p.pitches.length || p.dealt.length || Math.random() > 0.35) return;
-    const i = Math.floor(Math.random() * d.seats.length);
-    if (i === seat || !d.seats[i]!.cpu) return;
+    if (p?.t !== 'turn' || p.sub || p.seat !== seat || p.step > 2 || p.pitches.length || p.dealt.length || Math.random() > 0.8) return;
+    const near = d.seats.flatMap((q, k) => (q.cpu && k !== seat && sameIsle(d.game!, k, seat) ? [k] : []));
+    const i = near[Math.floor(Math.random() * near.length)];
+    if (i === undefined) return;
     const c = maybePitch(look(d.game!, i), i, Math.random, FOLK[d.seats[i]!.who]!.nature);
     if (!c) return;
     try { this.push(apply(d.game!, i, c)); } catch (e) { if (!(e instanceof Refusal)) throw e; }

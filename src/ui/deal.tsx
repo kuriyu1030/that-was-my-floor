@@ -2,7 +2,7 @@
 import { useState } from 'preact/hooks';
 import { KINDS, KIND_OF } from '../rules/cards.ts';
 import type { Kind } from '../rules/cards.ts';
-import { fill, termsProblem } from '../rules/flow.ts';
+import { choose, termsProblem } from '../rules/flow.ts';
 import type { Give, Terms, Want } from '../rules/state.ts';
 import type { Game } from '../play/game.ts';
 import { KIND } from '../play/words.ts';
@@ -37,7 +37,7 @@ function Maker({ g, who, radio, how, from }: { g: Game; who: number; radio: numb
   // 相手の条件に返すときは、向きを入れ替えて始める
   const [give, setGive] = useState<Give>(() => {
     if (!from) return { cards: [], water: 0, food: 0 };
-    const ids = fill(me.hand, from.want, radio) ?? [];
+    const ids = choose(me.hand, from.want, me.wish, radio) ?? [];
     return { cards: ids.map((id) => ({ id, up: true })), water: Math.min(me.water, from.want.water), food: Math.min(me.food, from.want.food) };
   });
   const [want, setWant] = useState<Want>(() => (from ? { cards: from.give.cards.map((c) => (c.id >= 0 ? KIND_OF[c.id]! : '?')), water: from.give.water, food: from.give.food } : { cards: [], water: 0, food: 0 }));
@@ -105,30 +105,21 @@ function Maker({ g, who, radio, how, from }: { g: Game; who: number; radio: numb
 /** 届いた条件に答える */
 export function DealReply({ g, who, terms, ver, onLeave, pitch }: { g: Game; who: number; terms: Terms; ver: number; onLeave: () => void; pitch?: boolean }) {
   const me = g.self;
-  const radio = -1;
-  const auto = fill(me.hand, terms.want, radio);
-  const [pick, setPick] = useState<number[] | null>(auto);
-  const loose = terms.want.cards.filter((k) => k === '?').length;
-  const need = terms.want.cards.length;
+  // 自分が無線で呼び出しているなら、いま使っている無線機は渡せない
+  const p = g.view.phase;
+  const radio = !pitch && p.t === 'turn' && p.seat === g.host.me && p.sub?.t === 'deal' ? p.sub.radio : -1;
+  const [pick, setPick] = useState<number[] | null>(() => choose(me.hand, terms.want, me.wish, radio));
+  const loose = terms.want.cards.flatMap((k, i) => (k === '?' ? [i] : []));
   // 差し出された札は、相手の手札にあるものとして確かめる（人の手札は見えないので）。伏せた札には仮の番号を振る
   const offer: Terms = { ...terms, give: { ...terms.give, cards: terms.give.cards.map((c, i) => ({ ...c, id: c.id < 0 ? 1000 + i : c.id })) } };
-  const why = termsProblem({ ...g.view, seats: g.view.seats.map((p, i) => (i === who ? { ...p, hand: offer.give.cards.map((c) => c.id) } : p)) }, who, g.host.me, offer);
-  const short = !auto || me.water < terms.want.water || me.food < terms.want.food;
-  // 「何でも1枚」に出す札は、自分で選び直せる
+  const why = termsProblem({ ...g.view, seats: g.view.seats.map((p, i) => (i === who ? { ...p, hand: offer.give.cards.map((c) => c.id) } : p)) }, who, g.host.me, offer, radio, g.host.me);
+  const short = !pick || me.water < terms.want.water || me.food < terms.want.food;
+  // 「何でも」に出す札は、自分で選び直せる。押した札を入れて、先に選んだほうを外す
   const swap = (id: number): void => {
-    if (!pick) return;
-    const fixed = terms.want.cards.filter((k): k is Kind => k !== '?');
-    const rest = pick.filter((x) => x !== id);
-    if (pick.includes(id)) return;
-    for (let i = 0; i < pick.length; i++) {
-      const next = [...pick];
-      next[i] = id;
-      const kinds = next.map((x) => KIND_OF[x]!);
-      const left = [...fixed];
-      for (const k of kinds) { const j = left.indexOf(k); if (j >= 0) left.splice(j, 1); }
-      if (!left.length && terms.want.cards[i] === '?') { setPick(next); return; }
-    }
-    void rest;
+    if (!pick || pick.includes(id)) return;
+    const next = [...pick];
+    loose.forEach((slot, n) => { next[slot] = n + 1 < loose.length ? pick[loose[n + 1]!]! : id; });
+    setPick(next);
   };
   return (
     <Paper title={`${g.name(who)}からの話`} class="deal reply" sudden>
@@ -151,15 +142,15 @@ export function DealReply({ g, who, terms, ver, onLeave, pitch }: { g: Game; who
           </div></div>
         </div>
       </div>
-      {loose > 0 && need > 0 && pick && (
+      {loose.length > 0 && pick && (
         <>
-          <p><small>渡す札を選ぶ</small></p>
-          <div class="row cards">{me.hand.map((id) => <Card key={id} k={KIND_OF[id]!} small wish={KIND_OF[id] === me.wish} on={pick.includes(id)} onClick={() => swap(id)} />)}</div>
+          <p><small>渡す札を選ぶ。何でも{loose.length}枚</small></p>
+          <div class="row cards">{me.hand.filter((id) => id !== radio).map((id) => <Card key={id} k={KIND_OF[id]!} small wish={KIND_OF[id] === me.wish} on={pick.includes(id)} onClick={() => swap(id)} />)}</div>
         </>
       )}
       <div class="acts">
         <Btn tone="shu" icon="check" off={short ? '足りないものがあります' : why} onClick={() => (short || why ? g.note(short ? '求められたものを持っていません' : why!) : void g.act({ c: 'agree', who, ver, cards: pick ?? [] }))}>応じる</Btn>
-        <Btn icon="deal" off={g.host.lock?.no} onClick={() => (g.host.lock ? g.note(g.host.lock.no) : g.set({ m: 'deal', who, radio: -1, how: pitch ? 'open' : 'reply', from: terms }))}>条件を変える</Btn>
+        <Btn icon="deal" off={g.host.lock?.no} onClick={() => (g.host.lock ? g.note(g.host.lock.no) : g.set({ m: 'deal', who, radio, how: pitch ? 'open' : 'reply', from: terms }))}>条件を変える</Btn>
         <Btn icon="close" off={g.host.lock?.no} onClick={() => (g.host.lock ? g.note(g.host.lock.no) : onLeave())}>断る</Btn>
       </div>
     </Paper>

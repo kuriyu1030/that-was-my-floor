@@ -5,8 +5,8 @@ import { COUNT, KINDS, KIND_OF, isPlant } from '../rules/cards.ts';
 import type { Kind, Tool } from '../rules/cards.ts';
 import {
   GAUGE_MAX, HAND_MAX, boxesOn, canDive, canFloat, cannonCells, craneSeats, dealSeats, driftCells,
-  harpoonCells, hookCells, kindOf, occupied, plantCells, radioSeats, seaBeside, snareSeats, stormCells,
-  takeable, toolAlive, turnsAhead, walkable, winchDay,
+  harpoonCells, hookCells, kindOf, occupied, plantCells, radioSeats, sameIsle, seaBeside, snareSeats,
+  stormCells, takeable, toolAlive, turnsAhead, walkable, winchDay,
 } from '../rules/can.ts';
 import { fill, nothing, termsProblem, worth } from '../rules/flow.ts';
 import type { Cmd } from '../rules/flow.ts';
@@ -812,7 +812,7 @@ function takePitch(m: Mind, t: Turn): Cmd | null {
 /** 人の番に、こちらから取引を持ちかけるか */
 export function maybePitch(v: State, seat: number, rnd: () => number, nat: Nature = PLAIN): Cmd | null {
   const t = v.phase;
-  if (t.t !== 'turn' || t.seat === seat || t.sub || t.pitches.some((p) => p.who === seat)) return null;
+  if (t.t !== 'turn' || t.seat === seat || t.sub || t.pitches.some((p) => p.who === seat) || t.dealt.includes(seat) || !sameIsle(v, seat, t.seat)) return null;
   const m = new Mind(v, seat, nat, rnd);
   const x = findTerms(m, t.seat);
   return x ? { c: 'pitch', terms: x } : null;

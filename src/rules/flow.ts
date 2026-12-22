@@ -8,7 +8,7 @@ import { around, island, islands } from './grid.ts';
 import {
   GAUGE_MAX, HAND_MAX, boatCells, boxesOn, canDive, canFloat, cannonCells, craneSeats, dealSeats,
   driftCells, harpoonCells, hasPort, hookCells, kindOf, linkedToSos, loose, plantCells, radioSeats,
-  seaBeside, snareSeats, stormCells, supply, takeable, toolAlive, walkable,
+  sameIsle, seaBeside, snareSeats, stormCells, supply, takeable, toolAlive, walkable,
 } from './can.ts';
 import { amOrder, arrangeSkies, next, shuffle } from './state.ts';
 import type { Give, Result, Rule, Seat, State, Terms, Turn } from './state.ts';
@@ -84,7 +84,8 @@ type EvBody =
   | { e: 'trim'; seat: number; kinds: Kind[] }
   | { e: 'dusk' }
   | { e: 'work'; seat: number; at: number; plant: Kind; kind: Kind | null }
-  | { e: 'meal'; seat: number; water: number; food: number; tired: number; lack: number }
+  /** water と food は食後の残り。lack は足りなかった数で、水が足りなければ dry */
+  | { e: 'meal'; seat: number; water: number; food: number; tired: number; lack: number; dry: boolean }
   | { e: 'heal'; seat: number }
   | { e: 'die'; n: number; seats: number[] }
   | { e: 'storm'; seat: number; at: number; kind: Kind; up: boolean }
@@ -133,7 +134,7 @@ export function apply(s: State, seat: number, cmd: Cmd): Ev[] {
         if (cmd.card !== null && !s.seats[seat]!.hand.includes(cmd.card)) return no('その札を持っていません');
         p.ans[seat] = cmd.card;
       } else {
-        if (cmd.at !== null && !boxesOn(s, s.seats[seat]!.at).includes(cmd.at)) return no('同じ島の裏箱だけのぞけます');
+        if (cmd.at !== null && !boxesOn(s, s.seats[seat]!.at).includes(cmd.at)) return no('同じ島の伏せた箱だけ、のぞけます');
         p.ans[seat] = cmd.at;
       }
       p.need = p.need.filter((i) => i !== seat);
@@ -183,11 +184,11 @@ export function apply(s: State, seat: number, cmd: Cmd): Ev[] {
   }
 }
 
-/** 持ちかけた話のうち、もう成り立たなくなったものを片付ける */
+/** 持ちかけた話のうち、もう成り立たなくなったものを片付ける。島が分かれたら、その話も終わり */
 function stale(s: State): void {
   const t = s.phase;
   if (t.t !== 'turn' || !t.pitches.length) return;
-  t.pitches = t.pitches.filter((p) => !termsProblem(s, p.who, t.seat, p.terms));
+  t.pitches = t.pitches.filter((p) => sameIsle(s, p.who, t.seat) && !termsProblem(s, p.who, t.seat, p.terms));
 }
 
 // ---------------------------------------------------------------- 山と捨て札
@@ -488,6 +489,7 @@ function inTurn(s: State, ev: Ev[], seat: number, cmd: Cmd): Ev[] {
       if (t.net) return no('網がからまって歩けません');
       const w = walkable(s, seat);
       if (!w.size && t.step > 1) return no('歩くのは行動の前です');
+      if (t.step === 1 && t.dealt.length) return no('取引のあとは、歩き直せません');
       const path = w.get(cmd.to);
       if (!path) return no('2歩で届く床を選んでください');
       // 歩き直しのときは、いまの場所からの道のりを見せる
@@ -512,7 +514,7 @@ function inTurn(s: State, ev: Ev[], seat: number, cmd: Cmd): Ev[] {
       if (!s.rule.floatLast && s.day === s.rule.days) return no('最終日は海が荒れて、箱を浮かべられません');
       if (!canFloat(s)) return no('もう箱がありません');
       const sea = seaBeside(s, me.at);
-      if (cmd.at.length < 1 || cmd.at.length > 2 || new Set(cmd.at).size !== cmd.at.length) return no('1か2か所を選びます');
+      if (cmd.at.length < 1 || cmd.at.length > 2 || new Set(cmd.at).size !== cmd.at.length) return no('1か所か2か所を選びます');
       if (cmd.at.some((c) => !sea.includes(c))) return no('となりの海だけに浮かべられます');
       const n = Math.min(cmd.at.length, supply(s));
       const cells = cmd.at.slice(0, n);
@@ -554,7 +556,7 @@ function inTurn(s: State, ev: Ev[], seat: number, cmd: Cmd): Ev[] {
       if (s.rule.scrap === 'boxes') {
         if (!s.rule.floatLast && s.day === s.rule.days) return no('最終日は海が荒れて、箱を浮かべられません');
         const to = cmd.at ?? [];
-        if (to.length < 1 || to.length > 2 || new Set(to).size !== to.length || to.some((c) => !sea.includes(c))) return no('となりの海を1か2か所選びます');
+        if (to.length < 1 || to.length > 2 || new Set(to).size !== to.length || to.some((c) => !sea.includes(c))) return no('となりの海を、1か所か2か所選びます');
         lose(me, cmd.card);
         const cells = to.slice(0, supply(s));
         ev.push({ e: 'scrap', seat, stuff: KIND_OF[cmd.card]!, got: null }, { e: 'float', seat, at: cells });
@@ -760,10 +762,11 @@ function pick(s: State, ev: Ev[], t: Turn, seat: number, card: number): Ev[] {
 
 const whole = (n: number): boolean => Number.isInteger(n) && n >= 0 && n <= GAUGE_MAX;
 
-/** この条件では成立しない理由。from が出し、to が受ける */
-export function termsProblem(s: State, from: number, to: number, x: Terms, radio = -1): string | null {
+/** この条件では成立しない理由。from が出し、to が受ける。文は reader から見た言い方にする */
+export function termsProblem(s: State, from: number, to: number, x: Terms, radio = -1, reader = from): string | null {
   const p = s.seats[from]!;
   const q = s.seats[to]!;
+  const [P, Q] = reader === to ? ['相手', '自分'] : ['自分', '相手'];
   const { give, want } = x;
   if (![give.water, give.food, want.water, want.food].every(whole)) return '数が正しくありません';
   const ids = give.cards.map((c) => c.id);
@@ -771,16 +774,16 @@ export function termsProblem(s: State, from: number, to: number, x: Terms, radio
   if (radio >= 0 && ids.includes(radio)) return 'いま使っている無線機は渡せません';
   if (!give.cards.length && !give.water && !give.food && !want.cards.length && !want.water && !want.food) return 'まだ何も選んでいません';
   if (give.water > p.water || give.food > p.food) return '持っている分だけ渡せます';
-  if (want.water > q.water) return `相手の水は${q.water}しかありません`;
-  if (want.food > q.food) return `相手の食料は${q.food}しかありません`;
+  if (want.water > q.water) return `${Q}の水は${q.water}しかありません`;
+  if (want.food > q.food) return `${Q}の食料は${q.food}しかありません`;
   // 相手が使おうとしている無線機は、相手の渡せる札に数えない
   const free = q.hand.length - (radio >= 0 && has(q.hand, radio) ? 1 : 0);
-  if (want.cards.length > free) return `相手が渡せる札は${free}枚です`;
+  if (want.cards.length > free) return `${Q}が渡せる札は${free}枚です`;
   // 水と食料は、差し引いた一方向の量で考える
   const w = give.water - want.water;
   const f = give.food - want.food;
-  if (q.water + w > GAUGE_MAX || p.water - w > GAUGE_MAX) return '受け取ると、水が3を超えてしまいます';
-  if (q.food + f > GAUGE_MAX || p.food - f > GAUGE_MAX) return '受け取ると、食料が3を超えてしまいます';
+  if (q.water + w > GAUGE_MAX || p.water - w > GAUGE_MAX) return `${w > 0 ? Q : P}の水が3を超えてしまいます`;
+  if (q.food + f > GAUGE_MAX || p.food - f > GAUGE_MAX) return `${f > 0 ? Q : P}の食料が3を超えてしまいます`;
   return null;
 }
 
@@ -851,7 +854,7 @@ function haggle(s: State, ev: Ev[], t: Turn, seat: number, cmd: Extract<Cmd, { c
 
 /** giver が出した条件に taker が応じる。cards は、ほしいと言われた札にあてる自分の札 */
 function settle(s: State, ev: Ev[], t: Turn, giver: number, taker: number, x: Terms, cards: number[], radio: number): void {
-  const why = termsProblem(s, giver, taker, x, radio);
+  const why = termsProblem(s, giver, taker, x, radio, taker);
   if (why) no(why);
   const p = s.seats[giver]!;
   const q = s.seats[taker]!;
@@ -912,6 +915,16 @@ export function fill(hand: number[], want: Terms['want'], skip = -1): number[] |
     out.push(rest.splice(i, 1)[0]!);
   }
   return out;
+}
+
+/** 求められた札を、手札から選ぶ。「何でも」には、点にならない札から先にあてる。足りなければ null */
+export function choose(hand: number[], want: Terms['want'], wish: Kind | null, radio = -1): number[] | null {
+  const named = fill(hand, { ...want, cards: want.cards.filter((k) => k !== '?') }, radio);
+  if (!named) return null;
+  const dear = (id: number): number => Number(KIND_OF[id] === 'G' || KIND_OF[id] === wish);
+  const spare = hand.filter((id) => id !== radio && !named.includes(id)).sort((a, b) => dear(a) - dear(b));
+  if (spare.length < want.cards.length - named.length) return null;
+  return want.cards.map((k) => (k === '?' ? spare : named).shift()!);
 }
 
 export const nothing = (): Give => ({ cards: [], water: 0, food: 0 });
@@ -995,12 +1008,13 @@ function meal(s: State, ev: Ev[]): void {
   for (const i of amOrder(s)) {
     const p = s.seats[i]!;
     let lack = 0;
+    const dry = p.water < 1;
     if (p.water > 0) p.water--;
     else lack++;
     if (p.food > 0) p.food--;
     else lack++;
     p.tired += lack;
-    ev.push({ e: 'meal', seat: i, water: p.water, food: p.food, tired: p.tired, lack });
+    ev.push({ e: 'meal', seat: i, water: p.water, food: p.food, tired: p.tired, lack, dry });
     if (p.water && p.food && p.tired) {
       // 最終日は残しても使い道がないので、必ず回復したほうがよい
       if (s.rule.brisk && s.day === s.rule.days) ans[i] = 1;

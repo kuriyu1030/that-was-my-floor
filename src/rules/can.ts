@@ -160,6 +160,18 @@ export function plantCells(s: State, from: number): number[] {
   });
 }
 
+/** このまま夕食を迎えたら、疲れがいくつになるか。使える施設1つと、食後の回復も見込む */
+export function supper(s: State, seat: number): number {
+  const p = s.seats[seat]!;
+  const near = plantCells(s, p.at).map((c) => kindOf(s.floors[c]!.n));
+  return Math.min(...[null, ...near].map((k) => {
+    const water = Math.min(GAUGE_MAX, p.water + (k === 'R' ? 1 : 0));
+    const food = Math.min(GAUGE_MAX, p.food + (k === 'N' ? 1 : 0));
+    const tired = p.tired + (water ? 0 : 1) + (food ? 0 : 1);
+    return tired && water > 1 && food > 1 ? tired - 1 : tired;
+  }));
+}
+
 /** 嵐で壊せる床（自分のいる島の無人の通常タイル） */
 export const stormCells = (s: State, seat: number): number[] =>
   [...island(s.floors, s.seats[seat]!.at)].filter((c) => loose(s, c)).sort((a, b) => a - b);
