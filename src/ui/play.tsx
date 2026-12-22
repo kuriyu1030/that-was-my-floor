@@ -1,7 +1,7 @@
 // 対局の画面
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
-import { KIND_OF } from '../rules/cards.ts';
+import { KIND_OF, isPlant } from '../rules/cards.ts';
 import type { Kind, Tool } from '../rules/cards.ts';
 import { HAND_MAX, craneSeats, dealSeats, hasPort, radioSeats, toolAlive, turnOf } from '../rules/can.ts';
 import { weary } from '../rules/flow.ts';
@@ -63,25 +63,31 @@ function Marks({ g }: { g: Game }) {
   const heads = new Set(g.view.seats.map((p) => p.at - 256));
   return (
     <>
-      {list.map((m) => (
+      {list.map((m) => {
+        // 中身の知れている床は、表面に描かないかわりに、ここで見せる。施設は床に絵がある
+        const f = g.view.floors[m.cell];
+        const inside = m.kind === 'go' || m.kind === 'sea' || m.who !== undefined ? null : g.inside(m.cell);
+        const k = inside && !(f?.up && isPlant(inside)) ? inside : null;
+        return (
         <Pinned key={`${m.cell}${m.kind}`} x={wx(m.cell)} y={wy(m.cell)} scale class="markpin">
           <button type="button" class={`mark ${m.kind} ${m.on ? 'on' : ''} ${heads.has(m.cell) ? 'high' : ''}`} data-cell={m.cell} aria-label={`${g.what(m.cell)}、${m.name}`} aria-pressed={m.on} onClick={() => g.tap(m.cell)}>
-            {m.kind !== 'aim' && <span><Icon n={m.on ? 'check' : MARK_ICON[m.kind]} size={26} /></span>}
+            {k ? <span class="has"><Pic k={k} />{(k === 'G' || k === g.self.wish) && <em class={`pt ${k === 'G' ? '' : 'wish'}`}>3</em>}</span> : m.kind !== 'aim' && <span><Icon n={m.on ? 'check' : MARK_ICON[m.kind]} size={26} /></span>}
           </button>
         </Pinned>
-      ))}
+        );
+      })}
     </>
   );
 }
 
 function PopUp({ g, pop }: { g: Game; pop: Pop }) {
   const [, sy] = g.stage.screen(wx(pop.cell), wy(pop.cell));
-  const under = sy < g.stage.pad.t + 170;
+  const under = sy < g.stage.pad.t + (pop.choices.length ? 205 : 130);
+  const k = pop.title === g.what(pop.cell) ? g.inside(pop.cell) : null;
   return (
     <Pinned x={wx(pop.cell)} y={wy(pop.cell) + (under ? GY * 0.62 : -GY * 0.5)} class={`poppin ${under ? 'under' : ''}`}>
       <div class="pop" role="dialog" aria-label={pop.title}>
-        <b>{pop.title}</b>
-        {pop.lines.map((l) => <p key={l}>{l}</p>)}
+        {k ? <div class="topic"><Pic k={k} /><div><b>{pop.title}</b>{pop.lines.map((l) => <p key={l}>{l}</p>)}</div></div> : <><b>{pop.title}</b>{pop.lines.map((l) => <p key={l}>{l}</p>)}</>}
         {pop.warn && <p class="warn"><Icon n="split" size={16} />{pop.warn}</p>}
         {pop.choices.length > 0 && <div class="row">{pop.choices.map((c) => <Btn key={c.label} tone={c.tone ?? 'kami'} {...(c.icon ? { icon: c.icon } : {})} onClick={c.run}>{c.label}</Btn>)}</div>}
       </div>
@@ -220,11 +226,12 @@ function Tray({ g, ask }: { g: Game; ask: (what: 'deal' | 'say' | 'tool' | 'wish
   const [drop, setDrop] = useState<number[]>([]);
   const trimming = p.t === 'trim' && p.need.includes(me) && !g.busy;
   const over = trimming ? mine.hand.length - HAND_MAX : 0;
-  useEffect(() => { if (!trimming) setDrop([]); }, [trimming]);
   const trading = p.t === 'dawn' && p.ask === 'trader' && p.need.includes(me) && !g.busy;
   const mailing = p.t === 'turn' && p.seat === me && p.sub?.t === 'mail' && !g.busy;
   const healing = p.t === 'dusk' && p.step === 'heal' && p.need.includes(me) && !g.busy;
   const working = p.t === 'dusk' && p.step === 'work' && p.need.includes(me) && !g.busy;
+  // 用事が変わったら、選びかけの札は忘れる
+  useEffect(() => setDrop([]), [trimming, trading, mailing]);
   const picking = m.m === 'float' || (m.m === 'aim' && m.how === 'scrap');
   const hot = g.yuka && g.yuka.until > Date.now();
   const net = g.host instanceof Net ? g.host : null;
@@ -276,7 +283,7 @@ function Tray({ g, ask }: { g: Game; ask: (what: 'deal' | 'say' | 'tool' | 'wish
     const to = g.pitchTo();
     acts = (
       <>
-        {to !== null && <Btn icon="deal" onClick={() => g.set({ m: 'deal', who: to, radio: -1, how: 'pitch' })}>{g.name(to)}に話を持ちかける</Btn>}
+        {to !== null && <Btn icon="deal" label={`${g.name(to)}に話を持ちかける`} onClick={() => g.set({ m: 'deal', who: to, radio: -1, how: 'pitch' })}>話を持ちかける</Btn>}
         {net && <Nudge g={g} net={net} />}
         <Btn icon="bubble" class="mid" onClick={() => ask('say')}>ひとこと</Btn>
       </>
@@ -405,10 +412,12 @@ function Prompts({ g }: { g: Game }) {
   const v = g.view;
   const me = g.host.me;
   const [skip, setSkip] = useState('');
-  if (!v || g.busy || me < 0) return null;
+  if (!v || me < 0) return null;
+  // 条件を組んでいる間に、ほかの人の知らせが届いても、紙はそのまま
+  if (g.mode.m === 'deal') return <DealMaker key={`${g.mode.who}${g.mode.how}`} g={g} />;
+  if (g.busy) return null;
   const p = v.phase;
   if (p.t === 'tools' && p.need.includes(me)) return <ToolPick g={g} />;
-  if (g.mode.m === 'deal') return <DealMaker key={`${g.mode.who}${g.mode.how}`} g={g} />;
   if (g.mode.m === 'card') return <CardSheet g={g} id={g.mode.id} />;
   if (p.t !== 'turn') return null;
   const u = p.sub;
@@ -574,7 +583,7 @@ export function Play({ g, onMenu, onOver }: { g: Game; onMenu: () => void; onOve
         </Paper>
       )}
       {open === 'say' && <Paper title="ひとこと" onClose={() => setOpen(null)}><div class="says">{SAY.map((x, i) => <button type="button" key={x} class={i === 0 ? 'main' : ''} onClick={() => { setOpen(null); g.host.say(i); }}>{x}</button>)}</div></Paper>}
-      {open === 'log' && <Paper title="これまで" onClose={() => setOpen(null)} class="log"><ol>{[...g.log].reverse().map((l, i) => <li key={g.log.length - i} class={l.ev}>{l.ev === 'day' ? <b>{l.text}</b> : l.text}</li>)}</ol></Paper>}
+      {open === 'log' && <Paper title="これまで" onClose={() => setOpen(null)} class="log"><ol>{[...g.log].reverse().map((l, i) => <li key={g.log.length - i} class={`ev-${l.ev}`}>{l.ev === 'day' ? <b>{l.text}</b> : l.text}</li>)}</ol></Paper>}
     </div>
   );
 }

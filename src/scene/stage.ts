@@ -1,6 +1,6 @@
 // 盤面。箱・人形・小物・カメラを持ち、毎フレーム描く。
 import { FOLK } from '../cpu/folk.ts';
-import { KIND_OF, KINDS } from '../rules/cards.ts';
+import { KIND_OF, KINDS, isPlant } from '../rules/cards.ts';
 import type { Kind } from '../rules/cards.ts';
 import { SOS, at as cellAt, cx, cy } from '../rules/grid.ts';
 import type { Floor } from '../rules/grid.ts';
@@ -31,9 +31,8 @@ export interface Crate {
   cell: number;
   t: 'S' | 'P' | 'C';
   n: number;
+  /** 中身の知れている札。伏せた箱なら null */
   kind: Kind | null;
-  /** 自分だけがのぞいて知っている中身 */
-  peeked: Kind | null;
   x: number; y: number; z: number;
   rot: number; k: number; a: number;
   /** 海に接している度合い。水線の濃さになる */
@@ -199,25 +198,23 @@ export class Stage {
 
   // -------------------------------------------------------------- 中身
 
-  crate(c: number, f: Floor, me = -1): Crate {
-    const known = f.t === 'C' && f.n >= 0 ? KIND_OF[f.n]! : null;
+  crate(c: number, f: Floor): Crate {
     return {
-      cell: c, t: f.t, n: f.n, kind: f.up ? known : null,
-      peeked: !f.up && known && me >= 0 && f.seen & (1 << me) ? known : null,
+      cell: c, t: f.t, n: f.n, kind: f.t === 'C' && f.up && f.n >= 0 ? KIND_OF[f.n]! : null,
       x: wx(c), y: wy(c), z: 0, rot: 0, k: 1, a: 1, p: 1, sink: 0, glow: 0,
     };
   }
 
   /** 状態にぴったり合わせる */
-  sync(v: State, me: number, looks: number[]): void {
+  sync(v: State, looks: number[]): void {
     // 迎えの船に乗った人は、もう盤にいない
     const home = v.phase.t === 'over' ? v.phase.result.lines.filter((l) => l.saved).map((l) => l.seat) : [];
     for (const c of this.crates.keys()) if (!v.floors[c]) this.crates.delete(c);
     for (const k in v.floors) {
       const c = Number(k);
-      const now = this.crate(c, v.floors[c]!, me);
+      const now = this.crate(c, v.floors[c]!);
       const was = this.crates.get(c);
-      if (!was || was.kind !== now.kind || was.peeked !== now.peeked || was.n !== now.n || was.z || was.a < 1 || was.p < 1 || was.sink) this.crates.set(c, now);
+      if (!was || was.kind !== now.kind || was.n !== now.n || was.z || was.a < 1 || was.p < 1 || was.sink) this.crates.set(c, now);
     }
     v.seats.forEach((p, i) => {
       const d = this.dolls[i];
@@ -443,14 +440,12 @@ export class Stage {
     const g = c.glow;
     const tint: [number, number, number] = [1 + g * 0.22, 1 + g * 0.2, 1 + g * 0.1];
     if (c.t === 'S') this.spr('sos', c.x, y, 55, 48.5, c.k, rot, c.a, c.k, tint);
-    else if (c.t === 'P') this.spr(`port${c.n}`, c.x, y, 55, 48.5, c.k, rot, c.a, c.k, tint);
+    else if (c.t === 'P') this.spr('port', c.x, y, 55, 48.5, c.k, rot, c.a, c.k, tint);
     else if (c.kind) {
+      // 表面に絵が乗るのは施設だけ。ほかの札は、白木の床になる
       this.spr(`bare${Math.floor(vary(key, 1) * 3)}`, c.x, y, 55, 48.5, c.k, rot, c.a, c.k, tint);
-      this.label(c.kind, c.x, y, 88 * c.k, 0.875, rot + (vary(key, 2) - 0.5) * 0.075, c.a);
-    } else {
-      this.spr(`shut${Math.floor(vary(key, 3) * 4)}`, c.x, y, 55, 48.5, c.k, rot, c.a, c.k, tint);
-      if (c.peeked) this.label(c.peeked, c.x + 27 * c.k, y - 20 * c.k, 41 * c.k, 0.95, rot + 0.12, c.a);
-    }
+      if (isPlant(c.kind)) this.label(c.kind, c.x, y, 88 * c.k, 0.875, rot + (vary(key, 2) - 0.5) * 0.075, c.a);
+    } else this.spr(`shut${Math.floor(vary(key, 3) * 4)}`, c.x, y, 55, 48.5, c.k, rot, c.a, c.k, tint);
   }
 
   private drawDoll(d: Doll): void {

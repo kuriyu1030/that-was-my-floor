@@ -8,9 +8,19 @@ import { look, lookEv } from '../rules/look.ts';
 import { create } from '../rules/state.ts';
 import type { Rule, State } from '../rules/state.ts';
 import type { Lock } from './lesson.ts';
+import { LATE, blank, count, turnKey } from './tally.ts';
+import type { Stat } from './tally.ts';
 
 export interface Player { name: string; who: number; cpu: boolean; on: boolean }
-export interface Push { evs: Ev[]; view: State }
+export interface Push {
+  evs: Ev[];
+  view: State;
+  /** 何番目の知らせか */
+  n?: number;
+  /** 途中から見直すための知らせ。それまでに数えた回数が分かれば、tally に入れる */
+  whole?: true;
+  tally?: Stat[];
+}
 export interface Host {
   readonly me: number;
   players: Player[];
@@ -20,15 +30,17 @@ export interface Host {
   onPush: (p: Push) => void;
   onSay: (seat: number, line: number) => void;
   onChange: () => void;
-  /** 断られたら理由を投げる */
-  send(cmd: Cmd): Promise<void>;
+  /** 断られたら理由を投げる。n は、どの知らせまで見て決めたか */
+  send(cmd: Cmd, n?: number): Promise<void>;
   say(line: number): void;
   /** 画面側の演出が終わって、手が空いた */
   idle(): void;
+  /** 話を組み立てている間、CPUに待ってもらう */
+  hold?(on: boolean): void;
   close(): void;
 }
 
-export interface Saved { s: State; players: Player[]; me: number; when: number }
+export interface Saved { s: State; players: Player[]; me: number; when: number; tally?: Stat[] }
 const KEY = 'yuka.solo';
 export const saved = (): Saved | null => {
   try {
@@ -58,36 +70,65 @@ export class Solo implements Host {
   private timer = 0;
   private shut = false;
   private keepSave: boolean;
+  private tally: Stat[] | undefined;
+  private wait = false;
+  /** 画面側の手が空いている */
+  private free = false;
+  private n = 0;
+  /** いまの番が始まった知らせ */
+  private from = 0;
+  private turn = '';
 
-  constructor(s: State, players: Player[], me: number, keepSave = true) {
+  constructor(s: State, players: Player[], me: number, keepSave = true, tally?: Stat[]) {
     this.s = s;
     this.players = players;
     this.me = me;
     this.keepSave = keepSave;
+    this.tally = tally;
   }
   static fresh(rule: Rule, players: Player[], me: number, seed = `${Date.now()}-${Math.random()}`, keepSave = true): Solo {
-    return new Solo(create({ n: players.length, rule, seed }), players, me, keepSave);
+    return new Solo(create({ n: players.length, rule, seed }), players, me, keepSave, players.map(blank));
   }
   /** 始める。続きからなら、いまの状態だけを渡す */
   open(resume = false): void {
-    const evs = resume ? [] : start(this.s);
+    this.push(resume ? [] : start(this.s), resume);
+  }
+  private push(evs: Ev[], whole = false): void {
+    const { tally } = this;
+    this.free = false;
+    this.n++;
+    const k = turnKey(this.s);
+    if (k !== this.turn) { this.turn = k; this.from = this.n; }
+    if (this.keepSave) {
+      keep(this.s.phase.t === 'over' ? null : { s: this.s, players: this.players, me: this.me, when: Date.now(), ...(tally ? { tally } : {}) });
+    }
+    this.onPush({ evs: evs.map((e) => lookEv(e, this.me)), view: look(this.s, this.me), n: this.n, ...(whole ? { whole, ...(tally ? { tally: structuredClone(tally) } : {}) } : {}) });
+  }
+  /** 1手進める */
+  private step(seat: number, cmd: Cmd): void {
+    const floors = { ...this.s.floors };
+    const at = this.s.seats.map((p) => p.at);
+    const evs = apply(this.s, seat, cmd);
+    if (this.tally) for (const e of evs) count(this.tally, e, floors, at);
     this.push(evs);
   }
-  private push(evs: Ev[]): void {
-    if (this.keepSave) {
-      keep(this.s.phase.t === 'over' ? null : { s: this.s, players: this.players, me: this.me, when: Date.now() });
-    }
-    this.onPush({ evs: evs.map((e) => lookEv(e, this.me)), view: look(this.s, this.me) });
-  }
-  async send(cmd: Cmd): Promise<void> {
-    this.push(apply(this.s, this.me, cmd));
+  async send(cmd: Cmd, n?: number): Promise<void> {
+    if (n !== undefined && n < this.from) throw new Refusal(LATE);
+    this.step(this.me, cmd);
   }
   say(line: number): void {
+    if (line === 0 && this.tally) this.tally[this.me]!.yuka++;
     this.onSay(this.me, line);
+  }
+  hold(on: boolean): void {
+    this.wait = on;
+    if (on) clearTimeout(this.timer);
+    else if (this.free) this.idle();
   }
   idle(): void {
     clearTimeout(this.timer);
-    if (this.shut || this.s.phase.t === 'over') return;
+    this.free = true;
+    if (this.shut || this.wait || this.s.phase.t === 'over') return;
     // 手番でないCPUからの持ちかけ。何度も話しかけられると落ち着かないので、番ごとに1回まで
     const p = this.s.phase;
     if (p.t === 'turn' && !p.sub && p.seat === this.me && p.step < 3 && !p.pitches.length && !p.dealt.length && Math.random() < 0.8) {
@@ -111,7 +152,7 @@ export class Solo implements Host {
   private run(seat: number, cmd: Cmd): void {
     if (this.shut) return;
     try {
-      this.push(apply(this.s, seat, cmd));
+      this.step(seat, cmd);
     } catch (e) {
       if (!(e instanceof Refusal)) throw e;
       this.idle();

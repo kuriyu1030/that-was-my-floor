@@ -7,10 +7,12 @@
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #2b8a88; color: var(--sumi); overscroll-behavior: none; }
-body { font: 15px/1.55 Katsuji, 'Hiragino Kaku Gothic ProN', 'Yu Gothic', sans-serif; font-feature-settings: 'palt'; -webkit-text-size-adjust: 100%; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+body { font: 15px/1.55 Katsuji, 'Hiragino Kaku Gothic ProN', 'Yu Gothic', sans-serif; -webkit-text-size-adjust: 100%; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #sea { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 /* つまむ操作は盤だけに効かせる。画面ごと拡大されると、戻し方が分からなくなる */
 #app { position: fixed; inset: 0; pointer-events: none; touch-action: none; }
+/* font と同じ所に書くと、組み立てのときに順番が入れ替わって打ち消される */
+#app { font-feature-settings: 'palt'; }
 img { -webkit-user-drag: none; }
 button, input { font: inherit; color: inherit; }
 button { appearance: none; background: none; border: 0; padding: 0; cursor: pointer; pointer-events: auto; touch-action: manipulation; }
@@ -74,8 +76,6 @@ p, dd, li, .toast { word-break: auto-phrase; text-wrap: pretty; }
 .card { position: relative; display: block; flex: none; width: 74px; padding: 4px 4px 3px; background: var(--paper); border: 2px solid var(--sumi); border-radius: 6px; box-shadow: 0 2px 0 rgb(31 42 51 / .55); text-align: center; transition: transform .16s cubic-bezier(.2, 1.4, .4, 1); }
 .card b { display: block; font-family: Kanban; font-size: 15px; line-height: 1.25; white-space: nowrap; overflow: hidden; }
 .card b.long { margin: 0 -9px; transform: scaleX(.82); }
-.card .pt { position: absolute; left: -7px; top: -8px; width: 25px; height: 25px; display: grid; place-items: center; font: 400 17px/1 Kanban; font-style: normal; color: #fff8e6; background: var(--shu); border: 2px solid var(--sumi); border-radius: 50%; }
-.card .pt.wish { background: var(--matsu); }
 .card .seen { position: absolute; right: 5px; top: 5px; padding: 1px; color: var(--sumi); filter: drop-shadow(0 0 1px var(--paper)) drop-shadow(0 0 1px var(--paper)); }
 .card small { display: block; font-size: 11px; line-height: 1.2; color: var(--shu); white-space: nowrap; }
 .card.on { transform: translateY(-9px); outline: 3px solid var(--shu); outline-offset: 0; }
@@ -100,14 +100,18 @@ p, dd, li, .toast { word-break: auto-phrase; text-wrap: pretty; }
 .mark.both span, .mark.take span, .mark.wash span { color: var(--shu); }
 .mark.sea { background-color: rgb(251 244 226 / .22); border-radius: 12px; }
 .mark.on span { background: var(--shu); color: #fff8e6; }
-.mark.high span { width: 34px; height: 34px; align-self: start; margin-top: -9px; } .mark.high .icon { width: 21px !important; height: 21px !important; }
+.mark span.has { width: 54px; height: 54px; padding: 3px; border-radius: 8px; position: relative; } .mark .has .pic { border-radius: 4px; } .mark .pt, .card .pt { position: absolute; left: -7px; top: -8px; width: 25px; height: 25px; display: grid; place-items: center; font: 400 17px/1 Kanban; font-style: normal; color: #fff8e6; background: var(--shu); border: 2px solid var(--sumi); border-radius: 50%; } .mark .pt.wish, .card .pt.wish { background: var(--matsu); }
+.mark.high span.has { width: 46px; height: 46px; }
+.mark.high span:not(.has) { width: 34px; height: 34px; align-self: start; margin-top: -9px; } .mark.high .icon { width: 21px !important; height: 21px !important; }
 .poppin { z-index: 6; }
 .pop { position: absolute; left: var(--dx, 0px); bottom: 10px; transform: translateX(-50%); width: max-content; max-width: 262px; min-width: 128px; padding: 11px 13px 12px; border: 0 solid transparent; border-image: url(/art/f-plain.webp) 72 fill / 20px / 3px; pointer-events: auto; animation: pop .18s cubic-bezier(.2, 1.5, .4, 1); }
 .pop::after { content: ''; position: absolute; left: calc(50% - var(--dx, 0px)); bottom: -8px; width: 15px; height: 15px; background: var(--paper); border: solid var(--sumi); border-width: 0 2.2px 2.2px 0; transform: translateX(-50%) rotate(45deg); }
 .under .pop { bottom: auto; top: 12px; }
 .under .pop::after { bottom: auto; top: -7px; border-width: 2.2px 0 0 2.2px; }
 @keyframes pop { from { transform: translateX(-50%) scale(.7); opacity: 0; } }
-.pop > b { display: block; font: 400 19px/1.25 Kanban; text-align: center; }
+.pop > b { display: block; font: 400 19px/1.25 Kanban; text-align: center; } .topic { display: flex; gap: 10px; align-items: center; } .topic .pic { flex: none; width: 58px; border: 2px solid var(--sumi); border-radius: 4px; } .topic b { display: block; font: 400 19px/1.25 Kanban; }
+.floors { display: flex; justify-content: space-between; gap: 4px; margin: 14px 2px 4px; } .floors > span { display: grid; justify-items: center; gap: 3px; } .floors small { font: 400 13px/1.2 Kanban; }
+.tile { display: block; position: relative; background: url(/art/board.webp) no-repeat; } .tile .pic { position: absolute; left: 10%; top: 6%; width: 80%; }
 .pop p { font-size: 13px; line-height: 1.45; }
 .pop .warn { color: var(--shu); font-size: 14px; display: flex; align-items: center; gap: 4px; margin-top: 3px; }
 .pop .row { margin-top: 8px; justify-content: center; flex-wrap: nowrap; }

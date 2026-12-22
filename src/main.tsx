@@ -33,6 +33,7 @@ try {
 } catch (e) {
   document.getElementById('wait')?.remove();
   const nogl = (e as Error).message === 'nogl';
-  root.innerHTML = `<div class="veil"><div class="sheet"><h2>${nogl ? 'この画面では、海を描けません。' : '荷物が届きませんでした。'}</h2><p>${nogl ? '新しめの Safari、Chrome、Edge、Firefox で開いてください。' : '電波のよい所で、もう一度開いてください。'}</p></div></div>`;
+  root.innerHTML = `<div class="veil"><div class="sheet"><h2>${nogl ? 'この画面では、海を描けません。' : '荷物が届きませんでした。'}</h2><p>${nogl ? '新しめの Safari、Chrome、Edge、Firefox で開いてください。' : '電波のよい所で、もう一度ためしてください。'}</p>${nogl ? '' : '<div class="acts"><button type="button" class="btn shu"><span>もう一度</span></button></div>'}</div></div>`;
+  root.querySelector('button')?.addEventListener('click', () => location.reload());
   if (!nogl) throw e;
 }

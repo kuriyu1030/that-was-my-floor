@@ -75,7 +75,7 @@ function Code({ url }: { url: string }) {
 }
 
 /** そろうのを待つ部屋 */
-export function Lobby({ net, onLeave, onBook }: { net: Net; onLeave: () => void; onBook: () => void }) {
+export function Lobby({ net, onLeave, onHome, onBook }: { net: Net; /** 席をあけて出る */ onLeave: () => void; /** 席は残したまま題字へ */ onHome: () => void; onBook: () => void }) {
   const [face, setFace] = useState(false);
   const [note, setNote] = useState('');
   const [show, setShow] = useState(false);
@@ -86,8 +86,9 @@ export function Lobby({ net, onLeave, onBook }: { net: Net; onLeave: () => void;
     if (n > count.current && count.current) snd('join');
     count.current = n;
   }, [n]);
-  if (net.link === 'gone') return <Paper title="部屋に入れません"><p>{net.why}</p><div class="acts">{net.old && <Btn tone="shu" onClick={() => void renew()}>読み込み直す</Btn>}<Btn onClick={onLeave}>題字へ戻る</Btn></div></Paper>;
-  if (!r) return <Paper title="つないでいます"><p>部屋を探しています。</p><div class="acts"><Btn onClick={onLeave}>やめる</Btn></div></Paper>;
+  if (net.link === 'gone') return <Paper title="部屋に入れません"><p>{net.why}</p><div class="acts">{net.old && <Btn tone="shu" onClick={() => void renew()}>読み込み直す</Btn>}<Btn onClick={onHome}>題字へ戻る</Btn></div></Paper>;
+  if (net.link === 'down') return <Paper title="つながりません"><p>電波を確かめてください。席に着いていたなら、そのまま残っています。</p><div class="acts"><Btn tone="shu" onClick={() => net.retry()}>もう一度つなぐ</Btn><Btn onClick={onHome}>題字へ戻る</Btn></div></Paper>;
+  if (!r) return <Paper title="つないでいます"><p>部屋を探しています。</p><div class="acts"><Btn onClick={onHome}>やめる</Btn></div></Paper>;
   const boss = r.me >= 0 && r.me === r.host;
   const url = `${location.origin}/r/${r.code}`;
   const share = async (): Promise<void> => {

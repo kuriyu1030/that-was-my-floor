@@ -1,5 +1,6 @@
 // 端末とサーバーの間の取り決め
 import type { Cmd, Ev } from '../rules/flow.ts';
+import type { Stat } from '../play/tally.ts';
 import type { State } from '../rules/state.ts';
 
 /** 取り決めの版。中身を変えたら増やす。食い違う端末には、読み込み直してもらう */
@@ -33,7 +34,8 @@ export type Up =
   | { t: 'kick'; seat: number; who: number }
   | { t: 'go' }
   | { t: 'lobby' }
-  | { t: 'do'; id: number; cmd: Cmd }
+  /** n は、どの知らせまで見て決めたか */
+  | { t: 'do'; id: number; cmd: Cmd; n?: number }
   /** ここまで見終わった */
   | { t: 'ok'; n: number }
   | { t: 'say'; i: number }
@@ -46,11 +48,12 @@ export type Up =
 /** サーバーから */
 export type Down =
   | { t: 'room'; room: RoomInfo }
-  | { t: 'push'; n: number; evs: Ev[]; view: State; id?: number; wait: number }
+  /** whole は、途中から見直すための知らせ。tally はそれまでに数えた回数 */
+  | { t: 'push'; n: number; evs: Ev[]; view: State; id?: number; wait: number; whole?: true; tally?: Stat[] }
   | { t: 'no'; id: number; why: string }
   | { t: 'say'; seat: number; i: number }
   | { t: 'poke'; from: number }
-  | { t: 'gone'; why: string; /** 端末の版が古い */ old?: boolean };
+  | { t: 'gone'; why: string; /** 端末の版が古い */ old?: boolean; /** 人がいっぱいで入れない。部屋はある */ full?: boolean };
 
 /** 生きているかの確かめ。サーバーを起こさずに返る */
 export const PING = 'p';

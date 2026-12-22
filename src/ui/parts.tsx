@@ -5,6 +5,7 @@ import { snd } from '../audio/sound.ts';
 import { KINDS, TOOLS, WEATHERS } from '../rules/cards.ts';
 import type { Kind, Tool, Weather } from '../rules/cards.ts';
 import { KIND } from '../play/words.ts';
+import atlas from '../scene/board.json' with { type: 'json' };
 import icons from './icons.json' with { type: 'json' };
 
 const COLS = 8;
@@ -20,6 +21,12 @@ const sheet = (url: string, i: number, cols: number, rows: number): Record<strin
   backgroundSize: `${cols * 100}% ${rows * 100}%`,
   backgroundPosition: `${cols > 1 ? ((i % cols) / (cols - 1)) * 100 : 0}% ${rows > 1 ? (Math.floor(i / cols) / (rows - 1)) * 100 : 0}%`,
 });
+/** 盤の床の見本 */
+export function Tile({ n, k, w = 50 }: { n: string; k?: Kind; w?: number }) {
+  const [x, y, W, H] = (atlas.at as unknown as Record<string, [number, number, number, number]>)[n]!;
+  const z = w / W;
+  return <span class="tile" style={{ width: `${w}px`, height: `${H * z}px`, backgroundSize: `${atlas.w * z}px ${atlas.h * z}px`, backgroundPosition: `${-x * z}px ${-y * z}px` }}>{k && <Pic k={k} />}</span>;
+}
 export const Pic = ({ k }: { k: Kind }) => <span class="pic" style={sheet('labels', KINDS.indexOf(k), 4, 3)} />;
 export const ToolPic = ({ t }: { t: Tool }) => <span class="pic" style={sheet('tools', TOOLS.indexOf(t), 3, 1)} />;
 export const SkyPic = ({ w }: { w: Weather }) => <span class="skypic" style={sheet('skies', WEATHERS.indexOf(w), 2, 3)} />;

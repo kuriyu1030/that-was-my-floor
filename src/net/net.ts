@@ -50,7 +50,8 @@ export class Net implements Host {
   me = -1;
   players: Player[] = [];
   room: RoomInfo | null = null;
-  link: 'linking' | 'on' | 'lost' | 'gone' = 'linking';
+  /** lost=切れてつなぎ直している、down=入る前からつながらない、gone=この部屋にはもう入れない */
+  link: 'linking' | 'on' | 'lost' | 'down' | 'gone' = 'linking';
   why = '';
   /** この端末の版が古くて入れない */
   old = false;
@@ -78,7 +79,11 @@ export class Net implements Host {
   private again = 0;
   private beat = 0;
   private heard = 0;
+  /** 最後に合図を送った時刻 */
+  private asked = 0;
   private shut = false;
+  private free = false;
+  private wait = false;
 
   constructor(code: string, name: string, who: number) {
     this.code = code;
@@ -88,10 +93,11 @@ export class Net implements Host {
     document.addEventListener('visibilitychange', this.wake);
     addEventListener('online', this.wake);
     this.beat = window.setInterval(() => {
-      if (this.ws?.readyState !== 1) return;
-      // 返事が来なければ、切れたとみなす
-      if (Date.now() - this.heard > 40_000) this.ws.close();
-      else this.ws.send(PING);
+      const ws = this.ws;
+      if (ws?.readyState !== 1) return;
+      // 前の合図に返事がなければ、切れたとみなす。裏の窓では間隔がのびるので、経った時間だけでは決めない
+      if (this.asked <= this.heard) this.ping(ws);
+      else if (Date.now() - this.asked > 5000) this.lose(ws);
     }, 15_000);
   }
 
@@ -105,17 +111,17 @@ export class Net implements Host {
     this.sink = f;
     for (const p of this.box.splice(0)) f(p);
   }
-  send(cmd: Cmd): Promise<void> {
+  send(cmd: Cmd, n?: number): Promise<void> {
     if (this.ws?.readyState !== 1) return Promise.reject(new Error('つなぎ直しています。少し待ってください。'));
     const id = ++this.id;
     return new Promise((ok, no) => {
       const timer = window.setTimeout(() => {
         this.calls.delete(id);
         no(new Error('返事がありません。もう一度ためしてください。'));
-        this.ws?.close();
+        if (this.ws) this.lose(this.ws);
       }, 9000);
       this.calls.set(id, { ok, no, timer });
-      this.up({ t: 'do', id, cmd });
+      this.up({ t: 'do', id, cmd, ...(n !== undefined ? { n } : {}) });
     });
   }
   say(line: number): void {
@@ -124,15 +130,24 @@ export class Net implements Host {
   /** 見終わったと伝える。ひと呼吸おくのは、CPUの返しが早すぎないように */
   idle(): void {
     clearTimeout(this.nod);
+    this.free = true;
+    if (this.wait) return;
     this.nod = window.setTimeout(() => {
       if (this.n <= this.told) return;
       this.told = this.n;
       this.up({ t: 'ok', n: this.n });
     }, 360);
   }
+  /** 見終わったと伝えなければ、CPUはしばらく待つ */
+  hold(on: boolean): void {
+    this.wait = on;
+    if (on) clearTimeout(this.nod);
+    else if (this.free) this.idle();
+  }
   /** 対局だけを片づける。線はつないだまま */
   close(): void {
     this.sink = null;
+    this.wait = false;
     this.onSay = this.onChange = () => {};
   }
 
@@ -181,21 +196,35 @@ export class Net implements Host {
 
   private wake = (): void => {
     if (document.hidden || this.shut || this.link === 'gone') return;
-    if (!this.ws || this.ws.readyState > 1) {
+    if (this.link === 'down') { this.retry(); return; }
+    const ws = this.ws;
+    if (!ws || ws.readyState > 1) {
       clearTimeout(this.again);
       this.open();
-    } else if (this.ws.readyState === 1) {
+    } else if (ws.readyState === 1) {
       // 眠っていた間に切れていないかを、すぐ確かめる
-      const t = Date.now();
-      this.ws.send(PING);
-      const ws = this.ws;
-      window.setTimeout(() => { if (this.heard < t && this.ws === ws) ws.close(); }, 3500);
+      this.ping(ws);
+      const t = this.asked;
+      window.setTimeout(() => { if (this.heard < t) this.lose(ws); }, 3500);
     }
   };
+  private ping(ws: WebSocket): void {
+    this.asked = Date.now();
+    ws.send(PING);
+  }
+  /** もう一度、はじめからつなぐ */
+  retry(): void {
+    if (this.shut || this.ws) return;
+    clearTimeout(this.again);
+    this.tries = 0;
+    this.link = 'linking';
+    this.open();
+    this.onRoom();
+  }
   private open(): void {
     const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/room/${this.code}`);
     this.ws = ws;
-    const slow = window.setTimeout(() => { if (ws.readyState === 0) ws.close(); }, 9000);
+    const slow = window.setTimeout(() => { if (ws.readyState === 0) this.lose(ws); }, 9000);
     ws.onopen = () => {
       clearTimeout(slow);
       this.heard = Date.now();
@@ -208,20 +237,23 @@ export class Net implements Host {
     };
     ws.onclose = () => {
       clearTimeout(slow);
-      if (this.ws !== ws || this.shut) return;
-      this.ws = null;
-      for (const c of this.calls.values()) { clearTimeout(c.timer); c.no(new Error('通信が切れました。つなぎ直しています。')); }
-      this.calls.clear();
-      if (this.link === 'gone') return;
-      this.link = this.room ? 'lost' : 'linking';
-      this.tries++;
-      if (!this.room && this.tries > 4) {
-        this.link = 'gone';
-        this.why = 'つながりませんでした。電波を確かめて、もう一度ためしてください。';
-      } else this.again = window.setTimeout(() => this.open(), Math.min(8000, 300 * 2 ** this.tries) * (0.8 + Math.random() * 0.4));
-      this.onRoom();
-      this.onChange();
+      this.lose(ws);
     };
+  }
+  /** 線が切れた。返事のない線は、閉じ終わるまで1分近くかかることがあるので、待たずに次をつなぐ */
+  private lose(ws: WebSocket): void {
+    if (this.ws !== ws || this.shut) return;
+    this.ws = null;
+    ws.close();
+    for (const c of this.calls.values()) { clearTimeout(c.timer); c.no(new Error('通信が切れました。つなぎ直しています。')); }
+    this.calls.clear();
+    if (this.link === 'gone') return;
+    this.link = this.room ? 'lost' : 'linking';
+    this.tries++;
+    if (!this.room && this.tries > 4) this.link = 'down';
+    else this.again = window.setTimeout(() => this.open(), Math.min(8000, 300 * 2 ** this.tries) * (0.8 + Math.random() * 0.4));
+    this.onRoom();
+    this.onChange();
   }
   private got(m: Down): void {
     switch (m.t) {
@@ -242,11 +274,12 @@ export class Net implements Host {
       }
       case 'push': {
         this.n = m.n;
+        this.free = false;
         // 見直しの知らせは、もう見終わったものとして返す
-        if (!m.evs.length) this.told = 0;
+        if (m.whole) this.told = 0;
         this.since = Date.now();
         this.until = m.wait ? Date.now() + m.wait : 0;
-        const p: Push = { evs: m.evs, view: m.view };
+        const p: Push = { evs: m.evs, view: m.view, n: m.n, ...(m.whole ? { whole: true } : {}), ...(m.tally ? { tally: m.tally } : {}) };
         if (this.sink) this.sink(p);
         else this.box.push(p);
         const c = m.id !== undefined ? this.calls.get(m.id) : undefined;
@@ -272,7 +305,7 @@ export class Net implements Host {
         this.link = 'gone';
         this.why = m.why;
         this.old = !!m.old;
-        if (!m.old) keepRoom(null);
+        if (!m.old && !m.full) keepRoom(null);
         this.onRoom();
         this.onChange();
     }

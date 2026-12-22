@@ -106,7 +106,7 @@ export function App({ stage }: { stage: Stage }) {
   };
   const resume = (): void => {
     const x = saved();
-    if (x) alone(new Solo(x.s, x.players, x.me), true);
+    if (x) alone(new Solo(x.s, x.players, x.me, true, x.tally), true);
   };
   const lesson = (): void => {
     const h = new Lesson(prefs.name || FOLK[prefs.who]!.name, prefs.who);
@@ -117,7 +117,9 @@ export function App({ stage }: { stage: Stage }) {
   const home = (): void => {
     line.current?.end();
     line.current = null;
-    fold();
+    if (live.current) fold();
+    setSheet(null);
+    tick(0);
   };
 
   // ---- みんなで
@@ -224,7 +226,7 @@ export function App({ stage }: { stage: Stage }) {
         )} />
       )}
       {!game && <Title stage={stage} saved={saved()} room={net ? null : lastRoom()} onResume={resume} onRoom={join} onSolo={() => setSheet(record.learned || record.plays ? 'setup' : 'first')} onSheet={(s) => { setCode(''); setSheet(s); }} />}
-      {net && (!game || net.link === 'gone') && <Lobby net={net} onLeave={leave} onBook={() => setSheet('howto')} />}
+      {net && (!game || net.link === 'gone') && <Lobby net={net} onLeave={leave} onHome={home} onBook={() => setSheet('howto')} />}
       {sheet === 'first' && (
         <Paper title="はじめてですか" onClose={close}>
           <p>2分ほどの練習があります。歩いて、取って、取られて、帰るまで。</p>

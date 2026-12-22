@@ -6,6 +6,8 @@ import { FOLK } from '../src/cpu/folk.ts';
 import { cleanCmd } from '../src/net/clean.ts';
 import { LIMITS, PING, PONG, SEATS, WIRE, cleanName } from '../src/net/wire.ts';
 import type { Down, RoomInfo, Up } from '../src/net/wire.ts';
+import { LATE, blank, count, turnKey } from '../src/play/tally.ts';
+import type { Stat } from '../src/play/tally.ts';
 import { sameIsle, waiting } from '../src/rules/can.ts';
 import { Refusal, apply, start } from '../src/rules/flow.ts';
 import type { Cmd, Ev } from '../src/rules/flow.ts';
@@ -34,6 +36,13 @@ interface Data {
   /** 席ごとの、切れた時刻。つながっていれば 0 */
   off: number[];
   sub: boolean[];
+  /** 続けて時間切れになった回数 */
+  late?: number[];
+  /** 表彰のために数えた回数 */
+  tally?: Stat[];
+  /** いまの番と、それが始まった知らせの番号 */
+  turn?: string;
+  from?: number;
 }
 /** 線ごとの覚え書き。眠っても残る */
 interface Mark { key: string; name: string; who: number; ack: number; tok: number; at: number }
@@ -41,6 +50,8 @@ interface Mark { key: string; name: string; who: number; ack: number; tok: numbe
 const S = 1000;
 /** 切れてから代打が入るまで */
 const AWAY = 25 * S;
+/** 切れた時刻のかわりに入れる、自分で部屋を出た印 */
+const GONE = 1;
 /** 部屋の主が切れてから、次の人に渡すまで */
 const BOSS = 45 * S;
 /** 演出を待つ上限 */
@@ -119,7 +130,7 @@ export class Room extends DurableObject<Env> {
       this.tell(server, { t: 'gone', why: 'その部屋は見つかりません。あいことばを確かめてください。' });
       server.close(4004, 'gone');
     } else if (this.ctx.getWebSockets().length > MAX_LINES) {
-      this.tell(server, { t: 'gone', why: 'この部屋は、もう人がいっぱいです。' });
+      this.tell(server, { t: 'gone', why: 'この部屋は、もう人がいっぱいです。', full: true });
       server.close(4009, 'full');
     }
     return new Response(null, { status: 101, webSocket: client });
@@ -163,6 +174,8 @@ export class Room extends DurableObject<Env> {
     const d = this.d!;
     d.seq++;
     d.since = Date.now();
+    const turn = turnKey(d.game!);
+    if (turn !== d.turn) { d.turn = turn; d.from = d.seq; }
     this.save();
     const memo = new Map<number, string>();
     for (const l of this.lines()) {
@@ -177,7 +190,17 @@ export class Room extends DurableObject<Env> {
   }
   private view(ws: WebSocket, seat: number): void {
     const d = this.d!;
-    if (d.game) this.tell(ws, { t: 'push', n: d.seq, evs: [], view: look(d.game, seat), wait: this.wait() });
+    if (d.game) this.tell(ws, { t: 'push', n: d.seq, evs: [], view: look(d.game, seat), wait: this.wait(), whole: true, ...(d.tally ? { tally: d.tally } : {}) });
+  }
+  /** 1手進める。数えるのは、床がなくなる前の盤で */
+  private move(i: number, cmd: Cmd): Ev[] {
+    const d = this.d!;
+    const g = d.game!;
+    const floors = { ...g.floors };
+    const at = g.seats.map((p) => p.at);
+    const evs = apply(g, i, cmd);
+    if (d.tally) for (const e of evs) count(d.tally, e, floors, at);
+    return evs;
   }
 
   // ---------------------------------------------------------------- 受け取り
@@ -224,12 +247,18 @@ export class Room extends DurableObject<Env> {
         return;
       }
       if (typeof u.key !== 'string' || u.key.length < 16 || u.key.length > 80) return;
+      const alone = !this.lines().some((l) => l.seat >= 0);
       m.key = await hash(u.key);
       m.name = cleanName(u.name);
       m.who = Number.isInteger(u.who) && u.who >= 0 && u.who < FOLK.length ? u.who : 0;
       if (!d.game) this.sit(m);
       const i = this.seatOf(m.key);
-      if (i >= 0) { d.off[i] = 0; d.sub[i] = false; }
+      if (i >= 0) {
+        this.back(i);
+        d.off[i] = 0;
+        // みんなが離れていた部屋に戻ったら、考える時間は、はじめから
+        if (alone && d.game) d.since = Date.now();
+      }
       m.ack = 0;
       ws.serializeAttachment(m);
       this.save();
@@ -254,15 +283,19 @@ export class Room extends DurableObject<Env> {
       case 'do': {
         const cmd = cleanCmd(u.cmd);
         if (!cmd || !d.game || i < 0) throw new Refusal('いまはできません');
-        const evs = apply(d.game, i, cmd);
-        if (d.sub[i]) { d.sub[i] = false; this.roomToAll(); }
+        // 番が変わる前に押したものが、遅れて届いた
+        if (typeof u.n === 'number' && u.n < (d.from ?? 0)) throw new Refusal(LATE);
+        const evs = this.move(i, cmd);
+        if (this.back(i)) this.roomToAll();
         this.push(evs, ws, Number.isInteger(u.id) ? u.id : 0);
         this.ended();
         this.drive();
         return;
       }
       case 'say':
-        if (i >= 0 && Number.isInteger(u.i) && u.i >= 0 && u.i < 8) for (const l of this.lines()) this.tell(l.ws, { t: 'say', seat: i, i: u.i });
+        if (i < 0 || !Number.isInteger(u.i) || u.i < 0 || u.i > 7) return;
+        if (u.i === 0 && d.game && d.tally) { d.tally[i]!.yuka++; this.save(); }
+        for (const l of this.lines()) this.tell(l.ws, { t: 'say', seat: i, i: u.i });
         return;
       case 'poke':
         for (const l of this.lines()) if (l.seat === u.seat && i >= 0 && l.seat !== i) this.tell(l.ws, { t: 'poke', from: i });
@@ -278,7 +311,7 @@ export class Room extends DurableObject<Env> {
         return;
       }
       case 'back':
-        if (i >= 0 && d.sub[i]) { d.sub[i] = false; this.save(); this.roomToAll(); }
+        if (i >= 0 && this.back(i)) { this.save(); this.roomToAll(); }
         return;
       case 'me': {
         if (i < 0 || !lobby) return;
@@ -306,8 +339,9 @@ export class Room extends DurableObject<Env> {
         break;
       case 'kick': {
         // 席は詰まることがあるので、姿でも確かめる
-        if (!boss || !lobby || !Number.isInteger(u.seat) || d.seats[u.seat]?.who !== u.who || u.seat === i) return;
-        const key = d.seats[u.seat]!.key;
+        const s = Number.isInteger(u.seat) ? d.seats[u.seat] : undefined;
+        if (!boss || !lobby || !s || s.who !== u.who || u.seat === i) return;
+        const { key } = s;
         for (const l of this.lines()) if (key && l.m.key === key) { this.tell(l.ws, { t: 'gone', why: '部屋から外されました。' }); l.ws.close(4003, 'out'); }
         this.lose(u.seat);
         break;
@@ -327,7 +361,10 @@ export class Room extends DurableObject<Env> {
         d.game = create({ n: d.seats.length, rule: RULES[d.rule]!, seed: r.join('-') });
         d.games++;
         d.sub = d.seats.map(() => false);
-        d.off = d.seats.map((s, j) => (s.cpu || this.online(j) ? 0 : Date.now()));
+        d.late = [];
+        d.tally = d.seats.map(blank);
+        // 前から離れている人の番は、待たずにCPUが進める
+        d.off = d.seats.map((s, j) => (s.cpu || this.online(j) ? 0 : d.off[j] || Date.now()));
         const evs = start(d.game);
         this.roomToAll();
         this.push(evs);
@@ -343,7 +380,7 @@ export class Room extends DurableObject<Env> {
       }
       case 'bye': {
         if (i >= 0 && lobby) this.lose(i);
-        else if (i >= 0) { d.sub[i] = true; d.off[i] = 1; }
+        else if (i >= 0) { d.sub[i] = true; d.off[i] = GONE; }
         m.key = '';
         ws.serializeAttachment(m);
         ws.close(1000, 'bye');
@@ -367,11 +404,24 @@ export class Room extends DurableObject<Env> {
     this.add({ key: m.key, name: m.name || FOLK[who]!.name, who, cpu: false });
     if (this.seatOf(d.host) < 0) d.host = m.key;
   }
-  /** 対局の合間の入れ替え。いなくなった人の席を空け、見ていた人が座る */
+  /** 対局の合間の入れ替え。自分で出ていった人の席を空け、見ていた人が座る */
   private turnover(): void {
     const d = this.d!;
-    for (let j = d.seats.length - 1; j >= 0; j--) if (!d.seats[j]!.cpu && !this.online(j) && (d.sub[j] || Date.now() - d.off[j]! > BOSS)) this.lose(j);
+    // 電話を置いているだけかもしれないので、席は残しておく。待っている人がいて空きがないときだけ、ゆずってもらう
+    const wait = (): boolean => d.seats.length >= SEATS && this.lines().some((l) => l.seat < 0);
+    for (let j = d.seats.length - 1; j >= 0; j--) {
+      if (d.seats[j]!.cpu || this.online(j)) continue;
+      if (d.off[j] === GONE || (wait() && Date.now() - d.off[j]! > BOSS)) this.lose(j);
+    }
     for (const l of this.lines()) this.sit(l.m);
+  }
+  /** 自分で進める。CPUが代わっていたら true */
+  private back(i: number): boolean {
+    const d = this.d!;
+    if (d.late?.[i]) d.late[i] = 0;
+    if (!d.sub[i]) return false;
+    d.sub[i] = false;
+    return true;
   }
   /** まだ使われていない姿 */
   private free(want: number): number {
@@ -393,6 +443,7 @@ export class Room extends DurableObject<Env> {
     d.seats.splice(seat, 1);
     d.off.splice(seat, 1);
     d.sub.splice(seat, 1);
+    d.late = [];
     this.passHost();
   }
   /** 主を替えてよい時刻。対局の間は替えない。渡す相手がいなければ、いつまでも来ない */
@@ -441,8 +492,8 @@ export class Room extends DurableObject<Env> {
 
   // ---------------------------------------------------------------- 進行
 
-  /** いま、CPUが動かしてよい席。なければ、次に確かめる時刻を返す。away は、いなくなった人の代わりに入るとき */
-  private next(): { seat: number; away?: true } | { at: number } | null {
+  /** いま、CPUが動かしてよい席。なければ、次に確かめる時刻を返す。why は、人の代わりに入るわけ（いなくなった・時間切れ） */
+  private next(): { seat: number; why?: 'away' | 'late' } | { at: number } | null {
     const d = this.d!;
     const g = d.game;
     if (!g || g.phase.t === 'over') return null;
@@ -463,12 +514,12 @@ export class Room extends DurableObject<Env> {
       }
       if (!lines.some((l) => l.seat === i)) {
         const t = (d.off[i] || now) + (this.env.TRIAL ? AWAY / 4 : AWAY);
-        if (now >= t && !slow) return { seat: i, away: true };
+        if (now >= t && !slow) return { seat: i, why: 'away' };
         at = Math.min(at, Math.max(t, slow ? d.since + SLOW : 0));
       } else if (d.limit) {
         // 演出の分だけ、おまけする
         const t = d.since + (d.limit + 5) * S;
-        if (now >= t) return { seat: i };
+        if (now >= t) return { seat: i, why: 'late' };
         at = Math.min(at, t);
       }
     }
@@ -479,9 +530,14 @@ export class Room extends DurableObject<Env> {
     for (let k = 0; k < 6; k++) {
       const x = this.next();
       if (!x || !('seat' in x)) return;
-      if (x.away) {
-        this.d!.sub[x.seat] = true;
-        this.roomToAll();
+      if (x.why) {
+        const { sub, late = [] } = this.d!;
+        if (x.why === 'late') this.d!.late = Object.assign(late, { [x.seat]: (late[x.seat] ?? 0) + 1 });
+        // 時間切れが続いたら、戻ってくるまでCPUに任せて、ほかの人を待たせない
+        if (x.why === 'away' || late[x.seat]! > 1) {
+          sub[x.seat] = true;
+          this.roomToAll();
+        }
       }
       const evs = this.cpu(x.seat);
       this.push(evs);
@@ -495,14 +551,14 @@ export class Room extends DurableObject<Env> {
     const nat = FOLK[d.seats[i]!.who]!.nature;
     for (let k = 0; k < 4; k++) {
       try {
-        return apply(g, i, decide(look(g, i), i, Math.random, nat));
+        return this.move(i, decide(look(g, i), i, Math.random, nat));
       } catch (e) {
         if (!(e instanceof Refusal)) throw e;
       }
     }
     // 万一きまらないときは、いちばん無難な手
     for (const c of [{ c: 'end' }, { c: 'leave' }, { c: 'reply', ok: false }, { c: 'trader', card: null }, { c: 'peek', at: null }, { c: 'work', at: null }, { c: 'heal', yes: false }, { c: 'mail', card: null }] as Cmd[]) {
-      try { return apply(g, i, c); } catch (e) { if (!(e instanceof Refusal)) throw e; }
+      try { return this.move(i, c); } catch (e) { if (!(e instanceof Refusal)) throw e; }
     }
     return [];
   }
@@ -516,7 +572,7 @@ export class Room extends DurableObject<Env> {
     if (i === undefined) return;
     const c = maybePitch(look(d.game!, i), i, Math.random, FOLK[d.seats[i]!.who]!.nature);
     if (!c) return;
-    try { this.push(apply(d.game!, i, c)); } catch (e) { if (!(e instanceof Refusal)) throw e; }
+    try { this.push(this.move(i, c)); } catch (e) { if (!(e instanceof Refusal)) throw e; }
   }
 
   /** 次に起きる時刻を決める。変わったときだけ書く */

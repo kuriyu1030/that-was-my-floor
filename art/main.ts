@@ -42,7 +42,7 @@ const make = (w: number, h: number, scale: number, draw: (s: Sheet) => void, gra
   return s.grain(grain).done();
 };
 const thing = (scale: number, draw: (s: Sheet) => void): OffscreenCanvas => make(BOX.w, BOX.h, scale, draw);
-/** ラベルを貼った箱 */
+/** 施設の絵を乗せた床 */
 const packed = (k: string, scale: number, i = 0): OffscreenCanvas => {
   const c = thing(scale, (s) => bare(s, i));
   const g = c.getContext('2d')!;
@@ -67,8 +67,8 @@ export async function look(names: string[], scale: number): Promise<Out[]> {
     else if (n === 'things') {
       out.push({ name: 'things.png', data: await url(lay([
         ...Array.from({ length: CRATES }, (_, i) => thing(scale, (s) => shut(s, i))),
-        thing(scale, sos), ...[0, 1, 2, 3].map((i) => thing(scale, (s) => port(s, i))),
-        ...['W', 'G', 'X', 'R'].map((k, i) => packed(k, scale, i)),
+        thing(scale, sos), thing(scale, port), ...[0, 1, 2].map((i) => thing(scale, (s) => bare(s, i))),
+        ...['R', 'N', 'T'].map((k, i) => packed(k, scale, i)),
       ], 5)) });
     } else if (n === 'folk') {
       out.push({ name: 'folk.png', data: await url(lay([
@@ -117,7 +117,7 @@ function boardPieces(): Piece[] {
     ...Array.from({ length: CRATES }, (_, i) => p(`shut${i}`, BOX.w, BOX.h, (s) => shut(s, i))),
     ...[0, 1, 2].map((i) => p(`bare${i}`, BOX.w, BOX.h, (s) => bare(s, i))),
     p('sos', BOX.w, BOX.h, sos),
-    ...[0, 1, 2, 3].map((i) => p(`port${i}`, BOX.w, BOX.h, (s) => port(s, i))),
+    p('port', BOX.w, BOX.h, port),
     p('net', 140, 140, net),
     p('boat', 130, 110, boat),
     ...[0, 1, 2, 3].map((i) => p(`body${i}`, BODY.w, BODY.h, (s) => body(s, i))),
