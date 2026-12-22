@@ -1,17 +1,19 @@
 // 画面の行き来
-import { useEffect, useRef, useState } from 'preact/hooks';
-import { ambience, music, quiet, volume, warm } from '../audio/sound.ts';
+import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
+import { ambience, music, quiet, snd, volume, warm } from '../audio/sound.ts';
 import { FOLK } from '../cpu/folk.ts';
+import { Net, lastRoom } from '../net/net.ts';
 import { Game, SPEED } from '../play/game.ts';
 import { Solo, forget, saved } from '../play/host.ts';
-import type { Player } from '../play/host.ts';
+import type { Host, Player } from '../play/host.ts';
 import { RULES, SIX } from '../rules/house.ts';
 import type { Stage } from '../scene/stage.ts';
 import { hold } from './hand.ts';
 import { About, Records, Settings } from './misc.tsx';
+import { Enter, Lobby, NextFoot } from './online.tsx';
 import { Btn, Paper } from './parts.tsx';
 import { Play } from './play.tsx';
-import { addRecord, prefs, setPrefs } from './prefs.ts';
+import { addRecord, prefs } from './prefs.ts';
 import { ResultSheet } from './result.tsx';
 import { Setup } from './setup.tsx';
 import type { Plan } from './setup.tsx';
@@ -19,6 +21,7 @@ import { Title } from './title.tsx';
 
 export type Sheet = null | 'setup' | 'online' | 'howto' | 'records' | 'settings' | 'about' | 'menu' | 'quit';
 
+const NAME = document.title;
 const shuffle = <T,>(a: T[]): T[] => {
   for (let i = a.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -28,18 +31,26 @@ const shuffle = <T,>(a: T[]): T[] => {
 };
 const cpu = (who: number): Player => ({ name: FOLK[who]!.name, who, cpu: true, on: true });
 const options = () => ({ fast: prefs.fast, askEnd: prefs.askEnd });
+/** 招待のリンク /r/123456 から来たときの番号 */
+const invited = (): string => /^\/r\/(\d{6})\/?$/.exec(location.pathname)?.[1] ?? '';
 
 export function App({ stage }: { stage: Stage }) {
-  const [game, setGame] = useState<Game | null>(null);
-  const [demo, setDemo] = useState<Game | null>(null);
+  const [, tick] = useReducer((n: number) => n + 1, 0);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [done, setDone] = useState(false);
+  const [code, setCode] = useState('');
+  // 通信の知らせは描き直しを待たずに届くので、いまの対局と線は ref で持つ
   const live = useRef<Game | null>(null);
-  live.current = game;
-  if (import.meta.env.DEV) Object.assign(window, { game });
+  const demo = useRef<Game | null>(null);
+  const line = useRef<Net | null>(null);
+  const round = useRef(0);
+  const game = live.current;
+  const net = line.current;
+  if (import.meta.env.DEV) Object.assign(window, { game, net });
 
   // 題字の裏では、CPUだけの対局を流しておく
   const runDemo = (): void => {
+    demo.current?.close();
     stage.clear();
     quiet(true);
     music('title');
@@ -48,62 +59,120 @@ export function App({ stage }: { stage: Stage }) {
     h.pause = 900;
     const g = new Game(stage, h, { fast: false, askEnd: true });
     g.brief = true;
-    setDemo(g);
+    demo.current = g;
+    let t = 0;
+    g.listen(() => {
+      if (g.over && !g.busy && !t) t = window.setTimeout(() => { if (demo.current === g) runDemo(); }, 2500);
+    });
     h.open();
   };
-  useEffect(() => {
-    volume(prefs.bgm, prefs.sfx);
-    warm();
-    runDemo();
-    return hold(stage, (c) => live.current?.tap(c), () => !!live.current);
-  }, []);
-  useEffect(() => {
-    if (!demo) return undefined;
-    let t = 0;
-    const off = demo.listen(() => {
-      if (demo.over && !demo.busy && !t) t = window.setTimeout(() => { demo.close(); runDemo(); }, 2500);
-    });
-    return () => { off(); clearTimeout(t); };
-  }, [demo]);
 
-  const begin = (h: Solo, resume = false): void => {
-    demo?.close();
-    setDemo(null);
-    game?.close();
+  const begin = (h: Host): Game => {
+    demo.current?.close();
+    demo.current = null;
+    live.current?.close();
     stage.clear();
     quiet(false);
     setDone(false);
     setSheet(null);
-    h.pause /= SPEED;
     const g = new Game(stage, h, options());
-    setGame(g);
+    live.current = g;
+    tick(0);
+    return g;
+  };
+  /** 対局の画面をたたんで、題字か部屋へ */
+  const fold = (): void => {
+    live.current?.close();
+    live.current = null;
+    setDone(false);
+    setSheet(null);
+    runDemo();
+    tick(0);
+  };
+
+  // ---- ひとりで
+  const alone = (h: Solo, resume = false): void => {
+    h.pause /= SPEED;
+    begin(h);
     h.open(resume);
   };
   const solo = (p: Plan): void => {
     const me: Player = { name: prefs.name || FOLK[p.who]!.name, who: p.who, cpu: false, on: true };
-    begin(Solo.fresh(RULES[p.rule]!, [me, ...p.mates.map(cpu)], 0));
+    alone(Solo.fresh(RULES[p.rule]!, [me, ...p.mates.map(cpu)], 0));
   };
   const resume = (): void => {
     const x = saved();
-    if (x) begin(new Solo(x.s, x.players, x.me), true);
+    if (x) alone(new Solo(x.s, x.players, x.me), true);
   };
   const home = (): void => {
-    game?.close();
-    setGame(null);
-    setDone(false);
-    setSheet(null);
-    runDemo();
+    line.current?.end();
+    line.current = null;
+    fold();
   };
+
+  // ---- みんなで
+  const follow = (n: Net): void => {
+    if (line.current !== n) return;
+    const r = n.room;
+    if (r && n.link === 'on') {
+      if (r.state === 'lobby') {
+        if (live.current) fold();
+      } else if (!live.current || round.current !== r.games) {
+        round.current = r.games;
+        begin(n);
+      }
+    }
+    tick(0);
+  };
+  const join = (to: string): void => {
+    line.current?.end();
+    const n = new Net(to, prefs.name, prefs.who);
+    line.current = n;
+    round.current = 0;
+    n.onRoom = () => follow(n);
+    n.onPoke = (from) => {
+      snd('poke');
+      navigator.vibrate?.([40, 60, 40]);
+      live.current?.note(`${n.players[from]?.name ?? 'だれか'}が、肩をつついた。`, 'bell');
+    };
+    setSheet(null);
+    tick(0);
+  };
+  const leave = (): void => {
+    line.current?.leave();
+    line.current = null;
+    if (live.current) fold();
+    setSheet(null);
+    tick(0);
+  };
+
+  useEffect(() => {
+    volume(prefs.bgm, prefs.sfx);
+    warm();
+    runDemo();
+    const c = invited();
+    if (c) {
+      history.replaceState(null, '', '/');
+      // 席があるはずの部屋なら、そのまま戻る
+      if (lastRoom() === c) join(c);
+      else { setCode(c); setSheet('online'); }
+    }
+    return hold(stage, (cell) => live.current?.tap(cell), () => !!live.current);
+  }, []);
+
   const over = (): void => {
-    if (done || !game) return;
+    const g = live.current;
+    if (done || !g) return;
     setDone(true);
-    const p = game.view.phase;
-    if (p.t !== 'over' || game.host.me < 0) return;
-    const me = game.host.me;
+    const p = g.view.phase;
+    const me = g.host.me;
+    // 終わったあとに見に来ただけなら、数えない
+    if (p.t !== 'over' || me < 0 || !g.log.length) return;
     const mine = p.result.lines[me]!;
-    const s = game.stats[me]!;
+    const s = g.stats[me]!;
     addRecord((r) => {
       r.plays++;
+      if (g.host instanceof Net) r.online++;
       if (p.result.winners.includes(me)) r.wins++;
       if (mine.saved) { r.home++; r.best = Math.max(r.best, mine.total); }
       r.took += s.took; r.lost += s.lost; r.yuka += s.yuka; r.deals += s.deals;
@@ -113,13 +182,28 @@ export function App({ stage }: { stage: Stage }) {
     document.documentElement.classList.toggle('calm', prefs.calm);
     stage.calm = prefs.calm;
   }, [sheet]);
+  // 番が来たことを、ほかの窓を見ている人にも伝える
+  useEffect(() => {
+    if (!game) return undefined;
+    const say = (): void => { document.title = game.asked() ? `あなたの番です｜${NAME}` : NAME; };
+    const off = game.listen(say);
+    return () => { off(); document.title = NAME; };
+  }, [game]);
+  useAwake(!!game && !done);
   const close = (): void => setSheet(null);
+  const far = !!net && game?.host === net;
 
   return (
     <>
-      {game && <Play key="play" g={game} onMenu={() => setSheet('menu')} onOver={over} />}
-      {game && done && <ResultSheet g={game} again={() => { const h = game.host; begin(Solo.fresh(game.view.rule, h.players, h.me)); }} home={home} />}
-      {!game && <Title stage={stage} saved={saved()} onResume={resume} onSolo={() => setSheet('setup')} onSheet={setSheet} />}
+      {game && <Play key={`p${game.id}`} g={game} onMenu={() => setSheet('menu')} onOver={over} />}
+      {game && done && (
+        <ResultSheet g={game} foot={far && net.room ? <NextFoot net={net} onLeave={leave} /> : (
+          <><Btn tone="shu" onClick={() => { const h = game.host; alone(Solo.fresh(game.view.rule, h.players, h.me)); }}>もう一度、漂流する</Btn><Btn icon="back" onClick={home}>題字へ</Btn></>
+        )} />
+      )}
+      {!game && <Title stage={stage} saved={saved()} room={net ? null : lastRoom()} onResume={resume} onRoom={join} onSolo={() => setSheet('setup')} onSheet={(s) => { setCode(''); setSheet(s); }} />}
+      {net && (!game || net.link === 'gone') && <Lobby net={net} onLeave={leave} onBook={() => setSheet('howto')} />}
+      {sheet === 'online' && <Enter code={code} onClose={() => { setCode(''); close(); }} onJoin={join} />}
       {sheet === 'setup' && <Setup onClose={close} onStart={solo} warn={!!saved()} />}
       {sheet === 'settings' && <Settings onClose={close} onChange={() => { if (game) game.opts = options(); document.documentElement.classList.toggle('calm', prefs.calm); stage.calm = prefs.calm; }} onAbout={() => setSheet('about')} />}
       {sheet === 'records' && <Records onClose={close} />}
@@ -131,17 +215,41 @@ export function App({ stage }: { stage: Stage }) {
             <Btn icon="gear" onClick={() => setSheet('settings')}>設定</Btn>
             <Btn icon="back" onClick={home}>題字へ戻る</Btn>
           </div>
-          <p class="dim">対局は、この端末に自動で残ります。題字の「続きから」で戻れます。</p>
-          <Btn tone="bare" small class="give" onClick={() => setSheet('quit')}>この対局をやめる</Btn>
+          <p class="dim">{far ? '席はそのまま残ります。しばらく戻らないと、CPUが代わりに進めます。' : '対局は、この端末に自動で残ります。題字の「続きから」で戻れます。'}</p>
+          <Btn tone="bare" small class="give" onClick={() => setSheet('quit')}>{far ? '部屋を出る' : 'この対局をやめる'}</Btn>
         </Paper>
       )}
-      {sheet === 'quit' && (
+      {sheet === 'quit' && (far ? (
+        <Paper title="部屋を出ますか" onClose={close}>
+          <p>あなたの続きは、CPUが引き受けます。</p>
+          <div class="acts"><Btn tone="shu" onClick={leave}>部屋を出る</Btn><Btn onClick={close}>続ける</Btn></div>
+        </Paper>
+      ) : (
         <Paper title="この対局を捨てますか" onClose={close}>
           <p>続きからは遊べなくなります。</p>
           <div class="acts"><Btn tone="shu" onClick={() => { forget(); home(); forget(); }}>捨てて題字へ</Btn><Btn onClick={close}>続ける</Btn></div>
         </Paper>
-      )}
+      ))}
     </>
   );
 }
-export { setPrefs };
+
+/** 相手を待っている間に、画面が消えないようにする */
+function useAwake(on: boolean): void {
+  useEffect(() => {
+    if (!on || !('wakeLock' in navigator)) return undefined;
+    let lock: WakeLockSentinel | null = null;
+    let dead = false;
+    const ask = (): void => {
+      if (document.hidden || dead) return;
+      navigator.wakeLock.request('screen').then((x) => { if (dead) void x.release(); else lock = x; }, () => { /* 電池が少ないときなど */ });
+    };
+    ask();
+    document.addEventListener('visibilitychange', ask);
+    return () => {
+      dead = true;
+      document.removeEventListener('visibilitychange', ask);
+      void lock?.release();
+    };
+  }, [on]);
+}

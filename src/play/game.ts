@@ -44,7 +44,9 @@ export interface Options { fast: boolean; askEnd: boolean }
 /** 通し確認のときだけ速める */
 export const SPEED = import.meta.env.DEV ? Number(new URLSearchParams(location.search).get('fast') ?? 1) : 1;
 
+let made = 0;
 export class Game {
+  readonly id = ++made;
   readonly stage: Stage;
   readonly host: Host;
   /** 操作の判定に使う、いまの状態 */
@@ -64,6 +66,8 @@ export class Game {
   stats: Stat[] = [];
   over = false;
   brief = false;
+  /** 途中から見ているので、数えた回数がそろっていない */
+  partial = false;
   opts: Options;
   private queue: Push[] = [];
   private playing = false;
@@ -118,6 +122,7 @@ export class Game {
         stage.tw.rush = document.hidden || p.evs.length === 0;
         this.ready = true;
       }
+      if (!p.evs.length) this.partial = true;
       this.pop = null;
       this.bump();
       for (let i = 0; i < p.evs.length; i++) {
@@ -254,9 +259,12 @@ export class Game {
       this.yuka = { until: Date.now() + 7000, by, cell };
       window.setTimeout(() => this.bump(), 7100);
       this.bump();
-    } else if (this.host.players[seat]?.cpu && (near || Math.random() < 0.3)) {
+    } else if (this.host.players[seat]?.cpu) {
+      // どの端末でも、同じ人が同じことを言うように決める
+      const x = (this.log.length * 7 + seat * 3 + by) % 10;
+      if (!near && x > 2) return;
       window.setTimeout(() => this.chat(seat, 'robbed'), 500);
-      if (Math.random() < 0.4) window.setTimeout(() => this.chat(by, 'took'), 1500);
+      if (x % 5 < 2) window.setTimeout(() => this.chat(by, 'took'), 1500);
     }
   }
   sayYuka(): void {

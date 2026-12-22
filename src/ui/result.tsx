@@ -1,8 +1,8 @@
 // 結果
 import { KIND_OF } from '../rules/cards.ts';
 import type { Game } from '../play/game.ts';
-import { KIND } from '../play/words.ts';
-import { Btn, Card, Flag, Head, Icon, Paper } from './parts.tsx';
+import type { ComponentChildren } from 'preact';
+import { Card, Flag, Head, Icon, Paper } from './parts.tsx';
 
 /** 対局をふり返る、ひとこと表彰 */
 function prizes(g: Game): { text: string; who: number }[] {
@@ -25,7 +25,7 @@ function prizes(g: Game): { text: string; who: number }[] {
   return list.flatMap(([i, f]) => (i === null || seen.has(i) ? [] : (seen.add(i), [{ who: i, text: f(i) }])));
 }
 
-export function ResultSheet({ g, again, home, label = 'もう一度、漂流する' }: { g: Game; again: () => void; home: () => void; label?: string }) {
+export function ResultSheet({ g, foot }: { g: Game; foot: ComponentChildren }) {
   const p = g.view.phase;
   if (p.t !== 'over') return null;
   const me = g.host.me;
@@ -34,7 +34,7 @@ export function ResultSheet({ g, again, home, label = 'もう一度、漂流す�
   const mine = me >= 0 ? lines[me] : undefined;
   const head = !winners.length ? 'だれも、帰れなかった。' : winners.includes(me) ? (winners.length > 1 ? '帰れた。引き分け。' : '帰れた。いちばんで。') : mine?.saved ? '帰れた。' : mine ? '船は、行ってしまった。' : '船が出た。';
   return (
-    <Paper title={head} wide class="result" foot={<><Btn tone="shu" onClick={again}>{label}</Btn><Btn icon="back" onClick={home}>題字へ</Btn></>}>
+    <Paper title={head} wide class="result" foot={foot}>
       <ol class="ranks">
         {order.map((l) => {
           const s = g.view.seats[l.seat]!;
@@ -56,8 +56,7 @@ export function ResultSheet({ g, again, home, label = 'もう一度、漂流す�
           );
         })}
       </ol>
-      <ul class="prizes">{prizes(g).slice(0, 4).map((x) => <li key={x.text}><Head who={g.host.players[x.who]!.who} size={34} /><span>{x.text}</span></li>)}</ul>
+      <ul class="prizes">{(g.partial ? [] : prizes(g)).slice(0, 4).map((x) => <li key={x.text}><Head who={g.host.players[x.who]!.who} size={34} /><span>{x.text}</span></li>)}</ul>
     </Paper>
   );
 }
-export { KIND };

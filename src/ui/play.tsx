@@ -9,13 +9,20 @@ import type { Game, Mark, Pop } from '../play/game.ts';
 import { KIND, SAY, SKY_NAME, TOOL } from '../play/words.ts';
 import { GY, wx, wy } from '../scene/stage.ts';
 import type { Stage } from '../scene/stage.ts';
+import { Net } from '../net/net.ts';
 import { DealMaker, DealReply } from './deal.tsx';
+import { Left, Nudge } from './online.tsx';
 import { usePads } from './pads.ts';
 import { Btn, Card, Die, Flag, Head, Icon, Paper, Pic, Pips, SkyPic, ToolPic } from './parts.tsx';
 
 export const useBump = (listen: (f: () => void) => () => void): void => {
   const [, tick] = useReducer((n: number) => n + 1, 0);
-  useEffect(() => listen(() => tick(0)), [listen]);
+  useLayoutEffect(() => {
+    const off = listen(() => tick(0));
+    // 描いてから聞き始めるまでの間に進んでいることがある
+    tick(0);
+    return off;
+  }, [listen]);
 };
 
 /** 盤の場所に貼りつく物。毎フレーム、位置を合わせる */
@@ -91,14 +98,14 @@ function Days({ g, onMenu, onLog }: { g: Game; onMenu: () => void; onLog: () => 
   const when = p.t === 'turn' ? (p.half ? '午後' : '午前') : p.t === 'dusk' ? '夕方' : p.t === 'night' ? '嵐' : p.t === 'over' ? '帰る日' : '朝';
   const mark = (d: number): string | null => (d === r.days ? 'flag' : d === r.mail ? 'mail' : null);
   return (
-    <header class="days" data-pad>
+    <header class="days">
       <button type="button" class="round" aria-label="メニュー" onClick={onMenu}><Icon n="menu" size={20} /></button>
-      <button type="button" class="strip" onClick={onLog} aria-label={`${v.day}日目、${when}。記録を見る`}>
+      <button type="button" class="strip" data-pad onClick={onLog} aria-label={`${v.day}日目、${when}。記録を見る`}>
         <b>{v.day}<small>日目</small></b>
         <span class="when">{when}</span>
-        <span class="track" aria-hidden="true">
+        <span class={`track ${r.days > 7 ? 'many' : ''}`} aria-hidden="true">
           {Array.from({ length: r.days }, (_, i) => i + 1).map((d) => (
-            <i key={d} class={d < v.day ? 'past' : d === v.day ? 'now' : ''}>{mark(d) ? <Icon n={mark(d)!} size={13} /> : d}</i>
+            <i key={d} class={`${d < v.day ? 'past' : d === v.day ? 'now' : ''} ${mark(d) ? 'key' : ''}`}>{mark(d) ? <Icon n={mark(d)!} size={13} /> : d}</i>
           ))}
         </span>
       </button>
@@ -115,7 +122,7 @@ function Mate({ g, i, onClick }: { g: Game; i: number; onClick: () => void }) {
   const face = p.tired >= 2 ? 3 : 0;
   return (
     <button type="button" class={`mate s${i} ${now ? 'now' : ''} ${who.on ? '' : 'away'}`} onClick={onClick}
-      aria-label={`${g.name(i)}。水${p.water}、食料${p.food}、手札${p.hand.length}枚${p.tired ? `、疲れ${p.tired}` : ''}${now ? '。いまの番' : ''}`}>
+      aria-label={`${g.name(i)}。水${p.water}、食料${p.food}、手札${p.hand.length}枚${p.tired ? `、疲れ${p.tired}` : ''}${now ? '。いまの番' : ''}${who.on ? '' : '。席を外しています'}`}>
       <span class="face"><Head who={who.who} face={face} /><Flag i={i} /></span>
       <span class="info">
         <b>{who.name}</b>
@@ -170,7 +177,7 @@ function hint(g: Game): string {
     if (u.t === 'mail') return t.seat === me ? '船に預ける札を選びます。点が倍になります。' : `${g.name(t.seat)}が荷を預けています。`;
     return t.seat === me ? '' : `${g.name(t.seat)}が選んでいます。`;
   }
-  if (t.seat !== me) return `${g.name(t.seat)}の番。`;
+  if (t.seat !== me) return `${g.name(t.seat)}の番。${g.host.players[t.seat]?.on ? '' : '席を外しています。'}`;
   if (m.m === 'take') return '取る箱を選びます。';
   if (m.m === 'float') return m.cells.length ? 'よければ下のボタンで決めます。' : '浮かべる場所を1つか2つ選びます。';
   if (m.m === 'harpoon') return '銛で取る床を選びます。';
@@ -213,6 +220,8 @@ function Tray({ g, ask }: { g: Game; ask: (what: 'deal' | 'say' | 'tool' | 'wish
   const working = p.t === 'dusk' && p.step === 'work' && p.need.includes(me) && !g.busy;
   const picking = m.m === 'float' || (m.m === 'aim' && m.how === 'scrap');
   const hot = g.yuka && g.yuka.until > Date.now();
+  const net = g.host instanceof Net ? g.host : null;
+  const covered = !!net?.room?.seats[me]?.sub;
   const say = (w: string | null, f: () => void) => (): void => (w ? g.note(w) : f());
 
   const onCard = (id: number): void => {
@@ -223,7 +232,8 @@ function Tray({ g, ask }: { g: Game; ask: (what: 'deal' | 'say' | 'tool' | 'wish
   };
 
   let acts: ComponentChildren;
-  if (trimming) acts = <Btn tone="shu" class="wide" off={drop.length !== over} onClick={() => drop.length === over && void g.act({ c: 'trim', cards: drop })}>{drop.length === over ? `${drop.map((x) => KIND[KIND_OF[x]!].name).join('、')}を捨てる` : `あと${over - drop.length}枚選ぶ`}</Btn>;
+  if (covered) acts = <Btn tone="shu" class="wide" onClick={() => net!.up({ t: 'back' })}>自分で進める</Btn>;
+  else if (trimming) acts = <Btn tone="shu" class="wide" off={drop.length !== over} onClick={() => drop.length === over && void g.act({ c: 'trim', cards: drop })}>{drop.length === over ? `${drop.map((x) => KIND[KIND_OF[x]!].name).join('、')}を捨てる` : `あと${over - drop.length}枚選ぶ`}</Btn>;
   else if (trading) acts = <><Btn tone="shu" class="wide" off={!drop.length} onClick={() => drop.length && void g.act({ c: 'trader', card: drop[0]! })}>{drop.length ? `${KIND[KIND_OF[drop[0]!]!].name}を替えてもらう` : '札を選ぶ'}</Btn><Btn onClick={() => void g.act({ c: 'trader', card: null })}>替えない</Btn></>;
   else if (mailing) acts = <><Btn tone="shu" class="wide" icon="mail" off={!drop.length} onClick={() => drop.length && void g.act({ c: 'mail', card: drop[0]! })}>{drop.length ? `${KIND[KIND_OF[drop[0]!]!].name}を預ける` : '札を選ぶ'}</Btn><Btn onClick={() => void g.act({ c: 'mail', card: null })}>預けない</Btn></>;
   else if (healing) acts = <><Btn tone="shu" class="wide" onClick={() => void g.act({ c: 'heal', yes: true })}>疲れをとる</Btn><Btn onClick={() => void g.act({ c: 'heal', yes: false })}>水と食料を残す</Btn></>;
@@ -258,23 +268,25 @@ function Tray({ g, ask }: { g: Game; ask: (what: 'deal' | 'say' | 'tool' | 'wish
     acts = (
       <>
         {to !== null && <Btn icon="deal" onClick={() => g.set({ m: 'deal', who: to, radio: -1, how: 'pitch' })}>{g.name(to)}に話を持ちかける</Btn>}
+        {net && <Nudge g={g} net={net} />}
         <Btn icon="bubble" class="mid" onClick={() => ask('say')}>ひとこと</Btn>
       </>
     );
   }
-  const net = p.t === 'turn' && p.seat === me && p.net;
+  const stuck = p.t === 'turn' && p.seat === me && p.net;
   // 動いている間は、何が起きたかを文でも伝える
-  const line = (g.busy && g.log.at(-1)?.text) || hint(g);
+  const line = net?.link === 'lost' ? '通信が切れました。つなぎ直しています。' : covered ? 'CPUが代わりに進めています。' : (g.busy && g.log.at(-1)?.text) || hint(g);
   return (
     <section class={`tray ${t ? 'mine' : ''}`} data-pad>
       {hot && <button type="button" class={`yuka ${g.targets().length ? 'side' : ''}`} onClick={() => g.sayYuka()}>それ、床なんだけど。</button>}
       <p class="hint" aria-live="polite">{line}</p>
       <div class="self">
-        <span class="meface"><Head who={g.host.players[me]!.who} face={d.tired >= 2 ? 3 : 0} size={40} /><Flag i={me} /></span>
+        <button type="button" class="meface" aria-label="ひとこと言う" onClick={() => ask('say')}><Head who={g.host.players[me]!.who} face={d.tired >= 2 ? 3 : 0} size={40} /><Flag i={me} /><Icon n="bubble" size={15} class="tip" /></button>
         <Pips n={d.water} icon="water" name="水" />
         <Pips n={d.food} icon="food" name="食料" />
         {d.tired > 0 && <span class="tired" aria-label={`疲れ${d.tired}`}><Icon n="tired" size={18} />{d.tired}</span>}
-        {t ? <Steps step={t.step} net={net} /> : <span class="gap" />}
+        {net && net.until > 0 && <Left net={net} mine={g.asked()} />}
+        {t ? <Steps step={t.step} net={stuck} /> : <span class="gap" />}
       </div>
       <div class="acts">{acts}</div>
       <div class="hand">
@@ -484,6 +496,10 @@ export function Play({ g, onMenu, onOver }: { g: Game; onMenu: () => void; onOve
     return () => removeEventListener('keydown', key);
   }, [g]);
   useEffect(() => { if (g.over && !g.busy) onOver(); }, [g.over, g.busy]);
+  // 返事が要るときは、開いていた紙をたたんで気づけるようにする
+  const q = g.ready && g.asked() ? g.view.phase : null;
+  const need = !q ? '' : q.t !== 'turn' ? q.t : q.sub ? `${q.sub.t}${q.sub.t === 'deal' ? q.sub.ver : ''}` : '';
+  useEffect(() => { if (need) setOpen(null); }, [need]);
   if (!g.ready) return <div class="play" ref={root} />;
   const mates = g.disp.seats.map((_, i) => (i + Math.max(0, g.host.me)) % g.disp.n).filter((i) => i !== g.host.me);
   const t = g.mine();

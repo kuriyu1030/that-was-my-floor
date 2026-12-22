@@ -460,7 +460,8 @@ function play(m: Mind, t: Turn): Cmd {
     const deal = t.step === 0 || t.dealt.length === 0 ? offerDeal(m, t) : null;
     if (deal) return deal;
     // 歩く先 × 行動
-    const spots: number[] = [me.at, ...walkable(s, seat).keys()];
+    // 歩いたあとは、着いた場所でできることだけを考える（行ったり来たりしない）
+    const spots: number[] = t.step === 0 ? [me.at, ...walkable(s, seat).keys()] : [me.at];
     type Plan = { q: number; at: number; act: Cmd };
     const plans: Plan[] = [];
     const add = (at: number, q: number, act: Cmd): void => {
