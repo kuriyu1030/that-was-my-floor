@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars*
+.env*
+
+# 確認用の出力
+/shots/
+/sim-out/
+test-results/
+playwright-report/
+
+.DS_Store
+*.log
