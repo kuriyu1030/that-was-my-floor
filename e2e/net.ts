@@ -15,7 +15,8 @@ const LIVE = BASE.startsWith('https:');
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const bad: string[] = [];
 const must = (ok: unknown, what: string): void => { if (!ok) bad.push(what); };
-const END = Date.now() + 55_000;
+/** 公開先では、知らせ1回に0.25秒ほどかかる。ひとりとCPUの対局は知らせが210〜230回なので、1分近くになる */
+const END = Date.now() + (LIVE ? 100_000 : 55_000);
 const until = async (f: () => unknown, what: string, ms = 9000): Promise<boolean> => {
   const t = Date.now();
   while (!f()) {
@@ -169,7 +170,7 @@ async function full(people: number, cpus: number, rule: string): Promise<string>
     const from = was.slice(was.findIndex((e) => JSON.stringify(e) === JSON.stringify(b.past[0])));
     must(from.length > 5 && JSON.stringify(b.past.slice(0, from.length)) === JSON.stringify(from), '戻った人に渡した出来事が、切れる前に見た物と違う');
   }
-  await until(() => bots.every(over), `${people}人とCPU${cpus}で最後まで`, 52000);
+  const done = await until(() => bots.every(over), `${people}人とCPU${cpus}で最後まで`, LIVE ? 90_000 : 52_000);
   const v = bots.map((x) => (x.view ? facts(x.view) : ''));
   must(new Set(v).size === 1, '端末ごとに盤が食い違っている');
   // 開き直しても、最初から見ていたのと同じ出来事を読み返せる
@@ -177,7 +178,8 @@ async function full(people: number, cpus: number, rule: string): Promise<string>
   a.view = null as State | null;
   await a.open(0);
   await until(() => a.view, '終わったあとに開き直せる');
-  must(JSON.stringify(a.past) === JSON.stringify(recall([], a.saw)), '開き直した人に渡した出来事が、見ていた物と違う');
+  // 終わっていなければ、線が切れている間にも出来事が増えるので、比べられない
+  must(!done || JSON.stringify(a.past) === JSON.stringify(recall([], a.saw)), '開き直した人に渡した出来事が、見ていた物と違う');
   must(bots.every((x) => x.no.length < 3), `断られすぎ: ${bots.flatMap((x) => x.no).slice(0, 3).join(' / ')}`);
   const s = `${people}人+CPU${cpus} ${rule}: ${((Date.now() - t) / 1000).toFixed(1)}秒 知らせ${a.n}回 1人${(a.bytes / 1024).toFixed(0)}KB 勝ち=${a.view?.phase.t === 'over' ? a.view.phase.result.winners.join(',') : '?'}`;
   // もう一局と、部屋へ戻る
@@ -255,7 +257,8 @@ async function rough(): Promise<string> {
     for (let i = 0; i < 1500; i++) late.up({ t: 'say', i: 1 });
     await sleep(300);
   }
-  await until(() => late.closed === 4008, '送りすぎは切る', 20000);
+  // 手元のサーバーは基準をゆるめてあるので、パソコンが混んでいると、切るまでに30秒ほどかかる
+  await until(() => late.closed === 4008, '送りすぎは切る', 45_000);
   for (const x of [a, b, c, late]) x.close();
   return `入り直し・外す・おかしな送り物: 断った操作 ${n}`;
 }
